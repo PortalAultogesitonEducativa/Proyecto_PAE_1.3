@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ProyectoPAE.Models;
 using ProyectoPAE.Servicios;
+using QRCoder;
+using Rotativa.AspNetCore;
 
 namespace ProyectoPAE.Controllers
 {
@@ -22,15 +24,18 @@ namespace ProyectoPAE.Controllers
         private readonly ApplicationDbContext _context;
         private readonly CertificadoService _certificadoService;
         private readonly SolicitudCertificadoService _solicitudService;
+        private readonly GestorDocumentalService _gestorDocumental;
 
         public SolicitudCertificadoController(
             ApplicationDbContext context,
             CertificadoService certificadoService,
-            SolicitudCertificadoService solicitudService)
+            SolicitudCertificadoService solicitudService,
+            GestorDocumentalService gestorDocumental)
         {
             _context = context;
             _certificadoService = certificadoService;
             _solicitudService = solicitudService;
+            _gestorDocumental = gestorDocumental;
         }
 
         // ──────────────────────────────────────────────────────────────
@@ -113,6 +118,21 @@ namespace ProyectoPAE.Controllers
                 EsGestor = Permisos.TienePermiso(HttpContext, Permisos.GestionarSolicitudesCertificado)
             };
 
+            List<DocumentoVersion> versionesDoc = new();
+            Documento? documentoAdjunto = null;
+            if (solicitud.IdDocumento.HasValue)
+            {
+                _context.AsegurarEsquemaDocumentos();
+                documentoAdjunto = await _context.Documentos.AsNoTracking()
+                    .FirstOrDefaultAsync(d => d.IdDocumento == solicitud.IdDocumento.Value);
+                versionesDoc = await _context.DocumentoVersiones.AsNoTracking()
+                    .Where(v => v.IdDocumento == solicitud.IdDocumento.Value)
+                    .OrderByDescending(v => v.NumeroVersion)
+                    .ToListAsync();
+            }
+
+            ViewBag.DocumentoAdjunto = documentoAdjunto;
+            ViewBag.VersionesDocumento = versionesDoc;
             ViewBag.RolActual = Permisos.RolActual(HttpContext);
             return View(modelo);
         }
@@ -433,6 +453,166 @@ namespace ProyectoPAE.Controllers
                 TempData["Exito"] = resultado.Mensaje;
             else
                 TempData["Error"] = resultado.Mensaje;
+
+            return RedirectToAction(nameof(Detalle), new { id });
+        }
+
+        // POST: /SolicitudCertificado/ActualizarVersionArchivo
+        // Regenera automáticamente el certificado (matrícula o notas) desde el sistema, guarda la nueva versión en /uploads
+        // y DOCUMENTO_VERSION con su SHA-256, y la deja disponible para el acudiente sin crear más solicitudes.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequierePermiso(Permisos.GestionarSolicitudesCertificado)]
+        public async Task<IActionResult> ActualizarVersionArchivo(
+            int id,
+            string? notasVersion,
+            bool enviarAcudiente = true)
+        {
+            _context.AsegurarEsquemaSolicitudesCertificado();
+
+            var solicitud = await _context.SolicitudesCertificado
+                .FirstOrDefaultAsync(s => s.IdSolicitud == id && s.Activo);
+
+            if (solicitud == null)
+            {
+                TempData["Error"] = "La solicitud no fue encontrada.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            if (solicitud.Estado == EstadoSolicitudCertificado.Cancelada)
+            {
+                TempData["Error"] = "No es posible actualizar documentos en una solicitud cancelada.";
+                return RedirectToAction(nameof(Detalle), new { id });
+            }
+
+            int idGestor = HttpContext.Session.GetInt32("UserId") ?? 1;
+
+            try
+            {
+                Certificado nuevoCertificado;
+                if (solicitud.TipoCertificado == EstadoSolicitudCertificado.TipoMatricula)
+                {
+                    nuevoCertificado = await _certificadoService.GenerarCertificadoMatriculaAsync(solicitud.IdEstudiante, idGestor);
+                }
+                else
+                {
+                    _context.AsegurarLimpiezaCalificacionesDuplicadas();
+                    var calificacionesRaw = await _context.Calificaciones
+                        .Where(c => c.ID_Estudiante == solicitud.IdEstudiante)
+                        .ToListAsync();
+
+                    var idsCalificacion = calificacionesRaw
+                        .GroupBy(c => new { MateriaNorm = (c.Materia ?? "").Trim().ToLower(), c.Periodo })
+                        .Select(g => g.OrderByDescending(x => x.ID_Calificacion).First().ID_Calificacion)
+                        .ToList();
+
+                    if (idsCalificacion.Count == 0)
+                    {
+                        TempData["Error"] = "El estudiante no tiene calificaciones registradas para regenerar el certificado de notas.";
+                        return RedirectToAction(nameof(Detalle), new { id });
+                    }
+
+                    nuevoCertificado = await _certificadoService.GenerarCertificadoAsync(
+                        solicitud.IdEstudiante, "Notas", idsCalificacion, idGestor);
+                }
+
+                var certCompleto = await _context.Certificados
+                    .Include(c => c.Estudiante)
+                    .Include(c => c.Detalles)
+                    .FirstAsync(c => c.IdCertificado == nuevoCertificado.IdCertificado);
+
+                string urlVerificacion = Url.Action(
+                    "VerificarCodigo", "Certificado",
+                    new { codigo = certCompleto.CodigoVerificacion },
+                    protocol: Request.Scheme) ?? "";
+
+                ViewBag.UrlVerificacion = urlVerificacion;
+                using (var qrGenerator = new QRCodeGenerator())
+                using (var qrData = qrGenerator.CreateQrCode(urlVerificacion, QRCodeGenerator.ECCLevel.Q))
+                using (var qrCode = new PngByteQRCode(qrData))
+                {
+                    ViewBag.QrBase64 = Convert.ToBase64String(qrCode.GetGraphic(20));
+                }
+
+                var emisor = await _context.Usuarios.FindAsync(certCompleto.IdUsuarioEmisor);
+                ViewBag.NombreEmisor = emisor != null ? $"{emisor.NOMBRES} {emisor.APELLIDOS}" : "Rectoría";
+                ViewBag.NombreColegio = "Colegio San Agustín";
+                try
+                {
+                    using var cmd = _context.Database.GetDbConnection().CreateCommand();
+                    cmd.CommandText = "SELECT valor FROM GU_PARAMETRIZACION WHERE clave = 'nombre_institucion' AND activo = 1";
+                    _context.Database.OpenConnection();
+                    var resNom = await cmd.ExecuteScalarAsync();
+                    if (resNom != null) ViewBag.NombreColegio = resNom.ToString();
+                }
+                catch { }
+
+                var pdfAction = new ViewAsPdf("~/Views/Certificado/DescargarPdf.cshtml", certCompleto)
+                {
+                    PageOrientation = Rotativa.AspNetCore.Options.Orientation.Portrait,
+                    PageSize = Rotativa.AspNetCore.Options.Size.A4,
+                    CustomSwitches = "--allow ./"
+                };
+                byte[] pdfBytes = await pdfAction.BuildFile(ControllerContext);
+
+                var versionRes = await _gestorDocumental.ActualizarVersionBytesAsync(
+                    contenidoBytes: pdfBytes,
+                    nombreArchivoBase: $"Certificado_{solicitud.CodigoRadicado}.pdf",
+                    tipoMime: "application/pdf",
+                    categoria: "certificados",
+                    idUsuarioAutor: idGestor,
+                    rutaArchivoAnterior: solicitud.ArchivoAdjuntoUrl,
+                    titulo: $"Certificado {solicitud.CodigoRadicado} - {solicitud.NombreEstudiante}",
+                    notasVersion: string.IsNullOrWhiteSpace(notasVersion)
+                        ? $"Regeneración de certificado ({solicitud.TipoCertificado}) - Código {certCompleto.CodigoVerificacion}"
+                        : notasVersion.Trim());
+
+                solicitud.IdCertificado = certCompleto.IdCertificado;
+                solicitud.IdDocumento = versionRes.IdDocumento;
+                solicitud.ArchivoAdjuntoUrl = versionRes.NuevaRutaWeb;
+
+                if (solicitud.Estado == EstadoSolicitudCertificado.Pendiente ||
+                    solicitud.Estado == EstadoSolicitudCertificado.EnProceso)
+                {
+                    solicitud.Estado = EstadoSolicitudCertificado.Entregada;
+                    solicitud.FechaEntrega ??= DateTime.Now;
+                }
+
+                var hashCorto = versionRes.HashSha256.Length >= 12
+                    ? versionRes.HashSha256[..12]
+                    : versionRes.HashSha256;
+
+                AgregarBitacora(
+                    solicitud,
+                    $"Versión v{versionRes.NumeroVersion} generada por el sistema",
+                    $"Certificado {certCompleto.CodigoVerificacion} • Archivo {versionRes.NuevoNombreArchivo} (SHA-256: {hashCorto}...). {(string.IsNullOrWhiteSpace(notasVersion) ? "" : notasVersion.Trim())}".Trim());
+
+                if (enviarAcudiente)
+                {
+                    _context.AsegurarEsquemaNotificaciones();
+                    var tituloNotif = $"Certificado actualizado v{versionRes.NumeroVersion} ({solicitud.CodigoRadicado})";
+                    if (tituloNotif.Length > 150) tituloNotif = tituloNotif.Substring(0, 150);
+
+                    _context.Notificaciones.Add(new Notificacion
+                    {
+                        Titulo = tituloNotif,
+                        Mensaje = $"Se generó la versión {versionRes.NumeroVersion} del certificado de {solicitud.NombreEstudiante} (Radicado {solicitud.CodigoRadicado}). Ya puedes descargarlo desde Solicitudes de Certificados.",
+                        RolDestino = "acudiente",
+                        FechaCreacion = DateTime.Now,
+                        ID_UsuarioEmisor = idGestor,
+                        Activa = true,
+                        Prioridad = "leve"
+                    });
+                }
+
+                await _context.SaveChangesAsync();
+
+                TempData["Exito"] = $"Versión {versionRes.NumeroVersion} generada automáticamente por el sistema (SHA-256: {hashCorto}...) y disponible para el acudiente.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = $"No se pudo actualizar la versión del certificado: {ex.InnerException?.Message ?? ex.Message}";
+            }
 
             return RedirectToAction(nameof(Detalle), new { id });
         }

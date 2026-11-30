@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -72,6 +72,13 @@ namespace ProyectoPAE.Models
 
         [Column("id_certificado")]
         public int? IdCertificado { get; set; }
+
+        [Column("id_documento")]
+        public int? IdDocumento { get; set; }
+
+        [StringLength(500)]
+        [Column("archivo_adjunto_url")]
+        public string? ArchivoAdjuntoUrl { get; set; }
 
         [Column("id_usuario_gestor")]
         public int? IdUsuarioGestor { get; set; }

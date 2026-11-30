@@ -1,6 +1,6 @@
+@using Microsoft.AspNetCore.Http
 @{
     ViewData["Title"] = "Panel de Control Educativo";
-    @using Microsoft.AspNetCore.Http
 }
 @{
     var nombre = Context.Session.GetString("NombreUsuario");
@@ -2781,8 +2781,8 @@
                                     <input type="datetime-local" name="FechaLimite" id="editarActividadFechaLimite" class="form-control" required />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label fw-bold small">Reemplazar Archivo Guía (Opcional)</label>
-                                    <input type="file" name="archivo" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.png,.jpg,.jpeg" />
+                                    <label class="form-label fw-bold small">Cargar Nueva Versión del Archivo (Opcional)</label>
+                                    <input type="file" name="archivo" id="editarActividadArchivoInput" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.png,.jpg,.jpeg" />
                                     <small class="text-muted d-block mt-1" id="editarActividadArchivoActual" style="font-size: 0.75rem;">Sin archivo actual</small>
                                 </div>
                                 <div class="col-12">
@@ -2793,6 +2793,9 @@
                         </div>
                         <div class="modal-footer bg-light" style="border-radius: 0 0 16px 16px;">
                             <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" class="btn btn-outline-primary rounded-pill px-4">
+                                <i class="bi bi-arrow-repeat me-1"></i> Actualizar Versión
+                            </button>
                             <button type="submit" class="btn text-white rounded-pill px-4 shadow-sm" style="background-color: #2980b9;">
                                 <i class="bi bi-save me-1"></i> Guardar Cambios
                             </button>
@@ -4496,6 +4499,19 @@
                             Una vez cargados todos, haz clic en <strong>"Enviar Solicitud"</strong> para que el docente revise y apruebe tu inscripción.
                         </div>
                         <div id="docInscModal_campos"><!-- Generado por JS --></div>
+                        <div class="card border-danger-subtle bg-light mt-3 p-3 rounded-3">
+                            <div class="small text-dark mb-2">
+                                <i class="bi bi-shield-lock-fill text-danger me-1"></i>
+                                <strong>Cláusula de Tratamiento y Conservación de Datos de Menores (Decreto 1074 de 2015, Art. 2.2.2.25.2.9):</strong>
+                                Todos los documentos cargados en cursos extracurriculares contienen datos de menores de edad y quedarán clasificados como <strong>Confidenciales / Estado Crítico</strong>, restringidos exclusivamente al acudiente autorizado, docente y directivos.
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="chkPoliticaMenoresExtra" onchange="actualizarEstadoBotonEnvio()" />
+                                <label class="form-check-label small fw-bold text-dark" for="chkPoliticaMenoresExtra" style="cursor:pointer;">
+                                    Acepto las políticas de tratamiento y conservación de documentos de menores de edad conforme al Art. 2.2.2.25.2.9 del Decreto 1074 de 2015 y la Ley 1581 de 2012.
+                                </label>
+                            </div>
+                        </div>
                         <div id="docInscModal_resumen" class="mt-3 d-none">
                             <div class="alert alert-success border-0 small">
                                 <i class="bi bi-check-circle-fill me-2"></i> <span id="docInscModal_resumenTexto"></span>
@@ -4771,12 +4787,17 @@
         }
         return false;
     }
+    function esActividadDeMejora(a) {
+        if (!a) return false;
+        const t = (a.titulo || '').toLowerCase();
+        return a.esMejora === true || a.esMejora === 'true' || t.includes('mejora') || t.includes('nivelac');
+    }
     function actualizarNovedadesCursosDocente(actividades) {
         const badgeContainers = document.querySelectorAll('[id^="badge-novedades-docente-"]');
         badgeContainers.forEach(el => {
             const cursoSlug = el.id.replace('badge-novedades-docente-', '');
             const cursoNombre = cursoSlug.replace(/_/g, ' ');
-            const actsCurso = actividades.filter(a => coincideCurso(a.grado, cursoNombre));
+            const actsCurso = actividades.filter(a => !esActividadDeMejora(a) && coincideCurso(a.grado, cursoNombre));
             const total = actsCurso.length;
             const pendientesCalificar = actsCurso.reduce((acc, a) => acc + (a.pendientes || 0), 0);
             if (total === 0) {
@@ -4878,7 +4899,7 @@
     function renderizarClassroomDocenteStream(cursoNombre) {
         const streamContainer = document.getElementById('classroomDocenteStreamActividades');
         if (!streamContainer) return;
-        const actsCurso = listaActividadesDocenteGlobal.filter(a => coincideCurso(a.grado, cursoNombre));
+        const actsCurso = listaActividadesDocenteGlobal.filter(a => !esActividadDeMejora(a) && coincideCurso(a.grado, cursoNombre));
         // Actualizar métricas del sidebar
         const elTotalTareas = document.getElementById('docenteMetricTotalTareas');
         const elTotalEntregas = document.getElementById('docenteMetricTotalEntregas');
@@ -5872,7 +5893,7 @@
     }
     function actualizarNovedadesMaterias(actividades) {
         const materiasCount = {};
-        actividades.forEach(a => {
+        actividades.filter(a => !esActividadDeMejora(a)).forEach(a => {
             const mat = (a.materia || '').trim();
             if (!materiasCount[mat]) {
                 materiasCount[mat] = { pendientes: 0, total: 0 };
@@ -5963,6 +5984,7 @@
         const proximasContainer = document.getElementById('classroomProximasEntregasContainer');
         if (!streamContainer) return;
         const actividadesMateria = listaActividadesEstudianteGlobal.filter(a => 
+            !esActividadDeMejora(a) &&
             (a.materia || '').toLowerCase().trim() === (materiaNombre || '').toLowerCase().trim()
         );
         // 1. Renderizar "Próximas entregas" en la columna lateral
@@ -6651,6 +6673,67 @@
             })
             .catch(console.error);
     }
+    // Registrar avance / respuesta del estudiante en un compromiso de mejora
+    function abrirModalAvanceEstudiante(idMejora) {
+        const inputId = document.getElementById('modalAvanceIdMejora');
+        if (inputId) inputId.value = idMejora;
+        const txt = document.getElementById('modalAvanceTexto');
+        if (txt) txt.value = '';
+        const modalEl = document.getElementById('modalAvanceEstudianteMejora');
+        if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+    function guardarAvanceEstudianteMejora(event) {
+        event.preventDefault();
+        const idMejora = parseInt(document.getElementById('modalAvanceIdMejora')?.value || '0');
+        const respuesta = (document.getElementById('modalAvanceTexto')?.value || '').trim();
+        if (!idMejora || !respuesta) {
+            alert('Escribe tu avance antes de enviarlo.');
+            return;
+        }
+        fetch('@Url.Action("GuardarAvanceMejora", "Estudiante")', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idMejora: idMejora, respuestaEstudiante: respuesta })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({ icon: 'success', title: '¡Éxito!', text: data.message, timer: 2000, showConfirmButton: false });
+                } else {
+                    alert(data.message);
+                }
+                const modalEl = document.getElementById('modalAvanceEstudianteMejora');
+                if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                if (materiaMejoraEstudianteSeleccionada) {
+                    cargarCompromisosMejoraEstudiante(materiaMejoraEstudianteSeleccionada);
+                }
+            } else {
+                alert(data.message || 'No se pudo registrar el avance.');
+            }
+        })
+        .catch(err => {
+            console.error(err);
+            alert('Ocurrió un error al enviar el avance.');
+        });
+    }
+    // Ayuda contextual de cada módulo (se respeta una versión previa si el layout ya la define)
+    if (typeof window.abrirModalAyudaContextual !== 'function') {
+        window.abrirModalAyudaContextual = function (clave) {
+            const ayudas = {
+                'admin-matricula': { t: 'Ayuda: Matrículas', h: 'Desde este módulo puedes consultar, aprobar y gestionar las matrículas de los estudiantes por grado.' },
+                'docente-planilla': { t: 'Ayuda: Planilla de calificaciones', h: 'Selecciona el curso y el periodo para registrar o editar las calificaciones de tus estudiantes.' },
+                'acudiente-calificaciones': { t: 'Ayuda: Calificaciones', h: 'Consulta las calificaciones, el promedio y el estado académico de tu acudido por periodo.' },
+                'estudiante-calificaciones': { t: 'Ayuda: Mis calificaciones', h: 'Aquí ves tus notas por materia y periodo, y tu promedio general.' }
+            };
+            const a = ayudas[clave] || { t: 'Ayuda del módulo', h: 'No hay ayuda disponible para este módulo.' };
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({ icon: 'info', title: a.t, text: a.h, confirmButtonText: 'Entendido' });
+            } else {
+                alert(a.t + '\n\n' + a.h);
+            }
+        };
+    }
     let cursoMejoraDocenteSeleccionado = null;
     let listaMejorasDocenteGlobal = [];
     let tabMejoraDocenteActivo = 'actividades';
@@ -7241,6 +7324,7 @@
             formData.append('idInscripcion', idInscripcion);
             formData.append('tipoDocumento', tipoDoc);
             formData.append('archivo', archivo);
+            formData.append('aceptoPoliticaMenor', 'true');
             fetch('@Url.Action("SubirDocumentoExtraCurso", "Estudiante")', {
                 method: 'POST',
                 body: formData
@@ -7270,12 +7354,10 @@
             });
         };
 
-        const tMin = (tipoDoc || '').toLowerCase();
-        const esCritico = tMin.includes('foto') || tMin.includes('carnet') || tMin.includes('paz') || tMin.includes('salvo') || tMin.includes('identidad') || tMin.includes('eps');
-        if (esCritico && typeof abrirModalProteccionDatosMenor === 'function') {
+        if (typeof abrirModalProteccionDatosMenor === 'function') {
             abrirModalProteccionDatosMenor(ejecutarSubida);
         } else {
-            ejecutarSubida();
+            alert('No se pudo validar la cláusula de protección de datos de menores.');
         }
     }
     // 3. Docente: Cambiar estado activo/pausado
@@ -7393,6 +7475,8 @@
             </div>`;
         });
         document.getElementById('docInscModal_campos').innerHTML = html;
+        const chkPolitica = document.getElementById('chkPoliticaMenoresExtra');
+        if (chkPolitica) chkPolitica.checked = false;
         actualizarEstadoBotonEnvio();
         const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalDocumentosInscripcion'));
         modal.show();
@@ -7441,6 +7525,7 @@
             fd.append('idInscripcion', idInscripcion);
             fd.append('tipoDocumento', tipo);
             fd.append('archivo', archivo);
+            fd.append('aceptoPoliticaMenor', 'true');
             try {
                 const res = await fetch('@Url.Action("SubirDocumentoExtraCurso", "Estudiante")', { method: 'POST', body: fd });
                 const data = await res.json();
@@ -7461,15 +7546,32 @@
             }
         };
 
-        const tMin = (tipo || '').toLowerCase();
-        const esCritico = tMin.includes('foto') || tMin.includes('carnet') || tMin.includes('paz') || tMin.includes('salvo') || tMin.includes('identidad') || tMin.includes('eps');
-        if (esCritico && typeof abrirModalProteccionDatosMenor === 'function') {
-            abrirModalProteccionDatosMenor(ejecutarSubidaInscripcion);
-        } else {
+        const chkModal = document.getElementById('chkPoliticaMenoresExtra');
+        if (chkModal && chkModal.checked) {
             await ejecutarSubidaInscripcion();
+        } else if (typeof abrirModalProteccionDatosMenor === 'function') {
+            abrirModalProteccionDatosMenor(() => {
+                if (chkModal) chkModal.checked = true;
+                ejecutarSubidaInscripcion();
+            });
+        } else {
+            alert('Debes aceptar la política de conservación de datos de menores de edad antes de subir documentos.');
         }
     }
     function finalizarDocumentosInscripcion() {
+        const chkPolitica = document.getElementById('chkPoliticaMenoresExtra');
+        if (chkPolitica && !chkPolitica.checked) {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Consentimiento obligatorio',
+                    text: 'Debes marcar y aceptar las políticas de conservación y tratamiento de documentos de menores de edad (Decreto 1074 de 2015) antes de enviar tu inscripción.'
+                });
+            } else {
+                alert('Debes aceptar las políticas de conservación de documentos de menores de edad.');
+            }
+            return;
+        }
         const idInscripcion = document.getElementById('docInscModal_idInscripcion').value;
         const totalDocs = document.querySelectorAll('#docInscModal_campos .p-3').length;
         const cargados = document.querySelectorAll('[id^="docEstado_"] .text-success').length;

@@ -51,6 +51,18 @@ namespace ProyectoPAE.Models
         [Column("archivo_url")]
         public string ArchivoUrl { get; set; } = string.Empty;
 
+        [Required]
+        [StringLength(120)]
+        [Column("tipo_mime")]
+        public string TipoMime { get; set; } = "application/octet-stream";
+
+        [Column("tamano_archivo")]
+        public long TamanoArchivo { get; set; }
+
+        [StringLength(64)]
+        [Column("hash_sha256")]
+        public string? HashSha256 { get; set; }
+
         [Column("es_publico")]
         public bool EsPublico { get; set; } = false;
 
@@ -89,6 +101,10 @@ namespace ProyectoPAE.Models
 
         [Column("id_usuario")]
         public int IdUsuario { get; set; }
+
+        [StringLength(64)]
+        [Column("hash_sha256")]
+        public string? HashSha256 { get; set; }
 
         [Column("notas_version")]
         public string? NotasVersion { get; set; }

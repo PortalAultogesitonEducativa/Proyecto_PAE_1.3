@@ -811,6 +811,14 @@ namespace ProyectoPAE.Controllers
 
             if (archivoCertificado != null && archivoCertificado.Length > 0)
             {
+                var extCert = Path.GetExtension(archivoCertificado.FileName).ToLowerInvariant();
+                var extPermitidas = new[] { ".pdf", ".jpg", ".jpeg", ".png" };
+                if (!extPermitidas.Contains(extCert) || !GestorDocumentalService.ValidarCabeceraBinaria(archivoCertificado, out string errorSeguridad))
+                {
+                    TempData["ErrorMatriculas"] = "Archivo rechazado por seguridad: solo se permiten PDF o imágenes válidas cuyo contenido binario coincida con su extensión.";
+                    return RedirectToAction("Dashboard", "Home", new { rol = "admin", seccion = "matricula" });
+                }
+
                 try
                 {
                     var uploadsDir = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "certificados");

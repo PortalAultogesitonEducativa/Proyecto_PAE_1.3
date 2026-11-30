@@ -74,7 +74,11 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
+// Los archivos en /uploads se atienden vía ArchivosController para validar existencia física,
+// registrar incidentes 404 en auditoría y evitar caché de archivos eliminados.
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments("/uploads", StringComparison.OrdinalIgnoreCase),
+    appBuilder => appBuilder.UseStaticFiles());
 app.UseRouting();
 
 // 5. INTERNACIONALIZACIÓN (Español por defecto + Inglés opcional)
