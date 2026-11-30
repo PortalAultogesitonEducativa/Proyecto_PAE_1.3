@@ -1,0 +1,60 @@
+@{
+    ViewData["Title"] = "Documento no disponible";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8 col-lg-6">
+            <div class="card border-0 shadow-lg rounded-4 overflow-hidden">
+                <div class="p-4 text-white text-center" style="background: linear-gradient(135deg, #0b2545 0%, #134074 100%);">
+                    <div class="rounded-circle bg-danger bg-opacity-25 d-inline-flex align-items-center justify-content-center mb-3"
+                         style="width: 72px; height: 72px; border: 2px solid rgba(255,255,255,0.25);">
+                        <i class="bi bi-file-earmark-x-fill fs-1 text-warning"></i>
+                    </div>
+                    <h4 class="fw-bold mb-1">Error 404 &bull; Archivo no encontrado</h4>
+                    <small class="text-white-50">Sistema de Gestión Documental PAE</small>
+                </div>
+
+                <div class="card-body p-4 text-center">
+                    <div class="alert alert-danger border-0 shadow-sm text-start d-flex align-items-start gap-3 mb-4" role="alert">
+                        <i class="bi bi-exclamation-triangle-fill fs-4 text-danger mt-1"></i>
+                        <div>
+                            <strong class="d-block mb-1">Documento no disponible</strong>
+                            <span>@ViewBag.MensajeError</span>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(ViewBag.RutaSolicitada as string))
+                    {
+                        <p class="small text-muted mb-4">
+                            Recurso solicitado: <code>@ViewBag.RutaSolicitada</code>
+                        </p>
+                    }
+
+                    <div class="d-flex justify-content-center gap-2 flex-wrap">
+                        <button type="button" class="btn btn-outline-secondary rounded-pill px-4" onclick="volverDesdeArchivoNoDisponible()">
+                            <i class="bi bi-arrow-left me-1"></i> Volver atrás
+                        </button>
+                        <a href="@Url.Action("Dashboard", "Home")" class="btn text-white rounded-pill px-4" style="background-color: #0b2545;"
+                           onclick="window.location.href='@Url.Action("Dashboard", "Home")'; return false;">
+                            <i class="bi bi-house-door-fill me-1"></i> Ir al Panel
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function volverDesdeArchivoNoDisponible() {
+        if (window.history.length > 1) {
+            window.history.back();
+        } else if (window.opener) {
+            window.close();
+        } else {
+            window.location.href = '@Url.Action("Dashboard", "Home")';
+        }
+    }
+</script>

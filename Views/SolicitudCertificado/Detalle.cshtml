@@ -1,4 +1,4 @@
-﻿@model ProyectoPAE.Models.SolicitudCertificadoDetalleViewModel
+@model ProyectoPAE.Models.SolicitudCertificadoDetalleViewModel
 @using ProyectoPAE.Models
 @{
     var s = Model.Solicitud;
@@ -144,9 +144,112 @@
                                     <i class="bi bi-file-earmark-pdf-fill me-1"></i>Descargar PDF
                                 </a>
                             }
+
+                            @{
+                                var docAdjunto = ViewBag.DocumentoAdjunto as ProyectoPAE.Models.Documento;
+                                var versionesDoc = ViewBag.VersionesDocumento as List<ProyectoPAE.Models.DocumentoVersion> ?? new List<ProyectoPAE.Models.DocumentoVersion>();
+                            }
+                            @if (!string.IsNullOrWhiteSpace(s.ArchivoAdjuntoUrl))
+                            {
+                                <hr />
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                    <div>
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1">
+                                            Versión @(docAdjunto?.Version ?? 1)
+                                        </span>
+                                        <span class="small text-muted">Documento enviado al acudiente</span>
+                                        @if (!string.IsNullOrWhiteSpace(docAdjunto?.HashSha256))
+                                        {
+                                            <div class="text-muted" style="font-size: 0.72rem;">
+                                                SHA-256: <code>@docAdjunto.HashSha256</code>
+                                            </div>
+                                        }
+                                    </div>
+                                    <a href="@s.ArchivoAdjuntoUrl" target="_blank" class="btn btn-sm btn-primary rounded-pill px-3">
+                                        <i class="bi bi-download me-1"></i>Descargar v@(docAdjunto?.Version ?? 1)
+                                    </a>
+                                </div>
+                            }
                         </div>
                     </div>
                 </div>
+
+                <!-- Actualizar versión del documento enviado al acudiente (Admin / Coordinador, incluso si ya fue entregada) -->
+                @if (esGestor && s.Estado != EstadoSolicitudCertificado.Cancelada)
+                {
+                    <div class="col-12">
+                        <div class="card border-0 shadow-sm rounded-3">
+                            <div class="card-header bg-white fw-bold border-0 pt-3 d-flex align-items-center justify-content-between">
+                                <span><i class="bi bi-arrow-repeat me-1 text-primary"></i> Cargar / Actualizar Versión del Certificado para Acudiente</span>
+                                @if (docAdjunto != null)
+                                {
+                                    <span class="badge bg-light text-dark border">Versión actual: v@(docAdjunto.Version)</span>
+                                }
+                            </div>
+                            <div class="card-body">
+                                <p class="small text-muted mb-3">
+                                    Regenera automáticamente el certificado (@EstadoSolicitudCertificado.NombreTipo(s.TipoCertificado)) desde el sistema, crea la nueva versión en <code>DOCUMENTO_VERSION</code> con su hash SHA-256 (conservando versiones anteriores en <code>/uploads</code>) y la deja disponible para el acudiente sin crear otra solicitud.
+                                </p>
+                                <form method="post" action="@Url.Action("ActualizarVersionArchivo", "SolicitudCertificado")" class="row g-3 align-items-end">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@s.IdSolicitud" />
+                                    <div class="col-md-8">
+                                        <label class="form-label small fw-semibold mb-1">Nota de actualización (opcional)</label>
+                                        <input type="text" name="notasVersion" maxlength="300" class="form-control" placeholder="Ej: Actualización por corrección de notas o datos de matrícula" />
+                                    </div>
+                                    <div class="col-md-4 d-grid">
+                                        <button type="submit" class="btn btn-primary fw-semibold">
+                                            <i class="bi bi-arrow-repeat me-1"></i> Actualizar Versión
+                                        </button>
+                                    </div>
+                                    <div class="col-12">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="enviarAcudiente" value="true" id="chkEnviarAcudienteCert" checked />
+                                            <label class="form-check-label small" for="chkEnviarAcudienteCert">
+                                                Enviar notificación al acudiente correspondiente con la versión actualizada
+                                            </label>
+                                        </div>
+                                    </div>
+                                </form>
+
+                                @if (versionesDoc.Any())
+                                {
+                                    <hr />
+                                    <div class="small fw-semibold mb-2">Historial de versiones (auditoría)</div>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-hover align-middle mb-0 small">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Versión</th>
+                                                    <th>Archivo</th>
+                                                    <th>Fecha</th>
+                                                    <th>Hash SHA-256</th>
+                                                    <th>Notas</th>
+                                                    <th></th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach (var v in versionesDoc)
+                                                {
+                                                    <tr>
+                                                        <td><span class="badge bg-secondary">v@(v.NumeroVersion)</span></td>
+                                                        <td>@v.NombreArchivo</td>
+                                                        <td>@v.FechaVersion.ToString("dd/MM/yyyy")</td>
+                                                        <td><code>@(string.IsNullOrWhiteSpace(v.HashSha256) ? "—" : v.HashSha256)</code></td>
+                                                        <td>@(string.IsNullOrWhiteSpace(v.NotasVersion) ? "—" : v.NotasVersion)</td>
+                                                        <td class="text-end">
+                                                            <a href="@v.ArchivoUrl" target="_blank" class="btn btn-outline-secondary btn-sm py-0 px-2">Ver</a>
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
 
                 <!-- Gestión (solo coordinador y admin) -->
                 @if (esGestor && abierta)

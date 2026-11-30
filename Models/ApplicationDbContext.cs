@@ -921,6 +921,14 @@ namespace ProyectoPAE.Models
             IF COL_LENGTH('dbo.SOLICITUD_CERTIFICADO', 'observaciones_gestion') IS NULL
                 ALTER TABLE [dbo].[SOLICITUD_CERTIFICADO]
                 ADD [observaciones_gestion] NVARCHAR(MAX) NULL;
+
+            IF COL_LENGTH('dbo.SOLICITUD_CERTIFICADO', 'id_documento') IS NULL
+                ALTER TABLE [dbo].[SOLICITUD_CERTIFICADO]
+                ADD [id_documento] INT NULL;
+
+            IF COL_LENGTH('dbo.SOLICITUD_CERTIFICADO', 'archivo_adjunto_url') IS NULL
+                ALTER TABLE [dbo].[SOLICITUD_CERTIFICADO]
+                ADD [archivo_adjunto_url] NVARCHAR(500) NULL;
         ");
 
                 _esquemaSolicitudesCertificadoListo = true;
@@ -969,6 +977,105 @@ namespace ProyectoPAE.Models
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[Error AsegurarEsquemaCambioCorreo]: {ex.Message}");
+            }
+        }
+
+        private static bool _esquemaDocumentosListo;
+
+        /// <summary>
+        /// Crea las tablas DOCUMENTO, DOCUMENTO_VERSION y DOCUMENTO_ETIQUETA si no existen
+        /// y asegura columnas requeridas por GestorDocumentalService.
+        /// </summary>
+        public void AsegurarEsquemaDocumentos()
+        {
+            if (_esquemaDocumentosListo)
+                return;
+
+            try
+            {
+                Database.ExecuteSqlRaw(@"
+                    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'DOCUMENTO')
+                    BEGIN
+                        CREATE TABLE [dbo].[DOCUMENTO](
+                            [id_documento]        [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                            [titulo]              [nvarchar](200) NOT NULL,
+                            [descripcion]         [nvarchar](max) NULL,
+                            [tipo_documento]      [nvarchar](80)  NOT NULL DEFAULT 'General',
+                            [estado_documento]    [nvarchar](50)  NOT NULL DEFAULT 'Activo',
+                            [version]             [int]           NOT NULL DEFAULT 1,
+                            [fecha_subida]        [date]          NOT NULL DEFAULT GETDATE(),
+                            [fecha_actualizacion] [date]          NULL,
+                            [id_usuario_autor]    [int]           NOT NULL,
+                            [nombre_archivo]      [nvarchar](255) NOT NULL,
+                            [archivo_url]         [nvarchar](500) NOT NULL,
+                            [tipo_mime]           [nvarchar](120) NOT NULL DEFAULT 'application/octet-stream',
+                            [tamano_archivo]      [bigint]        NOT NULL DEFAULT 0,
+                            [hash_sha256]         [nvarchar](64)  NULL,
+                            [es_publico]          [bit]           NOT NULL DEFAULT 0,
+                            [id_curso]            [int]           NULL,
+                            [id_materia]          [int]           NULL
+                        );
+                    END
+                    ELSE
+                    BEGIN
+                        IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO]') AND name = 'id_curso')
+                            ALTER TABLE [dbo].[DOCUMENTO] ADD [id_curso] INT NULL;
+                        IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO]') AND name = 'id_materia')
+                            ALTER TABLE [dbo].[DOCUMENTO] ADD [id_materia] INT NULL;
+                        IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO]') AND name = 'es_publico')
+                            ALTER TABLE [dbo].[DOCUMENTO] ADD [es_publico] BIT NOT NULL DEFAULT 0;
+                        IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO]') AND name = 'tipo_mime')
+                            ALTER TABLE [dbo].[DOCUMENTO] ADD [tipo_mime] NVARCHAR(120) NOT NULL DEFAULT 'application/octet-stream';
+                        IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO]') AND name = 'tamano_archivo')
+                            ALTER TABLE [dbo].[DOCUMENTO] ADD [tamano_archivo] BIGINT NOT NULL DEFAULT 0;
+                        IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO]') AND name = 'hash_sha256')
+                            ALTER TABLE [dbo].[DOCUMENTO] ADD [hash_sha256] NVARCHAR(64) NULL;
+                    END
+
+                    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'DOCUMENTO_VERSION')
+                    BEGIN
+                        CREATE TABLE [dbo].[DOCUMENTO_VERSION](
+                            [id_version]     [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                            [id_documento]   [int]           NOT NULL,
+                            [numero_version] [int]           NOT NULL DEFAULT 1,
+                            [archivo_url]    [nvarchar](500) NOT NULL,
+                            [nombre_archivo] [nvarchar](255) NOT NULL,
+                            [fecha_version]  [date]          NOT NULL DEFAULT GETDATE(),
+                            [id_usuario]     [int]           NOT NULL,
+                            [hash_sha256]    [nvarchar](64)  NULL,
+                            [notas_version]  [nvarchar](max) NULL
+                        );
+                    END
+                    ELSE
+                    BEGIN
+                        IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO_VERSION]') AND name = 'hash_sha256')
+                            ALTER TABLE [dbo].[DOCUMENTO_VERSION] ADD [hash_sha256] NVARCHAR(64) NULL;
+                    END
+
+                    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'DOCUMENTO_ETIQUETA')
+                    BEGIN
+                        CREATE TABLE [dbo].[DOCUMENTO_ETIQUETA](
+                            [id_etiqueta]  [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                            [id_documento] [int]          NOT NULL,
+                            [atiqueta]     [nvarchar](80) NOT NULL
+                        );
+                    END
+                    ELSE
+                    BEGIN
+                        IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO_ETIQUETA]') AND name = 'atiqueta')
+                        BEGIN
+                            IF EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[DOCUMENTO_ETIQUETA]') AND name = 'etiqueta')
+                                EXEC sp_rename 'dbo.DOCUMENTO_ETIQUETA.etiqueta', 'atiqueta', 'COLUMN';
+                            ELSE
+                                ALTER TABLE [dbo].[DOCUMENTO_ETIQUETA] ADD [atiqueta] NVARCHAR(80) NOT NULL DEFAULT '';
+                        END
+                    END
+                ");
+                _esquemaDocumentosListo = true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Error AsegurarEsquemaDocumentos]: {ex.Message}");
             }
         }
     }

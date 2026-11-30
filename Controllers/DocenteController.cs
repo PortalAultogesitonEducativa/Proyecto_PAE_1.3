@@ -961,18 +961,14 @@ namespace ProyectoPAE.Controllers
             }
 
             bool tieneInscritos = _context.ExtraInscripciones.Any(i => i.IdExtraCurso == idCurso && i.Estado == "Inscrito");
-            if (tieneInscritos)
-            {
-                // Si tiene inscritos, solo lo desactivamos para no perder historial
-                curso.Activo = false;
-                _context.SaveChanges();
-                return Json(new { success = true, message = "El curso tiene alumnos inscritos, por lo cual ha sido desactivado en lugar de eliminarse." });
-            }
-
-            _context.ExtraCursos.Remove(curso);
+            curso.Activo = false;
             _context.SaveChanges();
 
-            return Json(new { success = true, message = "Curso extracurricular eliminado con éxito." });
+            string msg = tieneInscritos
+                ? "El curso tiene alumnos inscritos, por lo cual ha sido desactivado."
+                : "Curso extracurricular desactivado con éxito.";
+
+            return Json(new { success = true, message = msg });
         }
 
         // ==========================================
@@ -1032,6 +1028,11 @@ namespace ProyectoPAE.Controllers
                 if (archivo.Length > 25 * 1024 * 1024)
                 {
                     return Json(new { success = false, message = "El archivo supera el tamaño máximo permitido de 25 MB." });
+                }
+
+                if (!GestorDocumentalService.ValidarCabeceraBinaria(archivo, out string errorSeguridad))
+                {
+                    return Json(new { success = false, message = errorSeguridad });
                 }
 
                 // Guardado consecutivo clasificado mediante GestorDocumentalService en wwwroot/uploads/actividades/
@@ -1100,7 +1101,10 @@ namespace ProyectoPAE.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> EditarActividad(Actividad model, IFormFile? archivo)
+        public async Task<IActionResult> EditarActividad(
+            Actividad model,
+            IFormFile? archivo,
+            string? notasVersion = null)
         {
             _context.AsegurarEsquemaActividades();
 
@@ -1142,44 +1146,71 @@ namespace ProyectoPAE.Controllers
             }
             actividad.EsMejora = model.EsMejora;
 
-            if (archivo != null && archivo.Length > 0)
+            int? versionActualizada = null;
+            string? hashActualizado = null;
+
+            try
             {
-                var extensionesPermitidas = new[] { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".jpg", ".jpeg", ".png" };
-                var ext = Path.GetExtension(archivo.FileName).ToLowerInvariant();
-
-                if (!extensionesPermitidas.Contains(ext))
+                if (archivo != null && archivo.Length > 0)
                 {
-                    return Json(new { success = false, message = "Tipo de archivo no permitido para la guía de la actividad." });
+                    var extensionesPermitidas = new[] { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".jpg", ".jpeg", ".png" };
+                    var ext = Path.GetExtension(archivo.FileName).ToLowerInvariant();
+
+                    if (!extensionesPermitidas.Contains(ext))
+                    {
+                        return Json(new { success = false, message = "Tipo de archivo no permitido para la guía de la actividad." });
+                    }
+
+                    if (archivo.Length > 25 * 1024 * 1024)
+                    {
+                        return Json(new { success = false, message = "El archivo supera el tamaño máximo permitido de 25 MB." });
+                    }
+
+                    if (!GestorDocumentalService.ValidarCabeceraBinaria(archivo, out string errorSeguridad))
+                    {
+                        return Json(new { success = false, message = errorSeguridad });
+                    }
+
+                    // Actualizar versión en DOCUMENTO_VERSION (conservando versión anterior en /uploads para auditoría)
+                    var versionRes = await _gestorDocumental.ActualizarVersionDocumentoAsync(
+                        archivo: archivo,
+                        categoria: "actividades",
+                        idUsuarioAutor: userId ?? 1,
+                        rutaArchivoAnterior: actividad.ArchivoAdjunto,
+                        titulo: actividad.Titulo,
+                        notasVersion: notasVersion ?? $"Actualización de guía ({actividad.Titulo})"
+                    );
+
+                    actividad.ArchivoAdjunto = versionRes.NuevaRutaWeb;
+                    versionActualizada = versionRes.NumeroVersion;
+                    hashActualizado = versionRes.HashSha256;
                 }
 
-                if (archivo.Length > 25 * 1024 * 1024)
-                {
-                    return Json(new { success = false, message = "El archivo supera el tamaño máximo permitido de 25 MB." });
-                }
-
-                // Guardado consecutivo clasificado mediante GestorDocumentalService en wwwroot/uploads/actividades/
-                var docRes = await _gestorDocumental.GuardarArchivoAsync(
-                    archivo: archivo,
-                    subcarpeta: "actividades",
-                    idUsuario: userId ?? 1,
-                    esCriticoMenor: false,
-                    tipoEtiqueta: "Guía de Actividad (Actualización)"
-                );
-
-                actividad.ArchivoAdjunto = docRes.RutaRelativa;
+                await _context.SaveChangesAsync();
             }
-
-            await _context.SaveChangesAsync();
+            catch (Exception ex)
+            {
+                var detalle = ex.InnerException?.Message ?? ex.Message;
+                return Json(new { success = false, message = $"No se pudo actualizar la actividad: {detalle}" });
+            }
 
             var entregas = _context.EntregasActividades.Where(e => e.IdActividad == actividad.IdActividad).ToList();
             int totalEntregas = entregas.Count;
             int calificadas = entregas.Count(e => e.Calificacion.HasValue);
             int pendientes = totalEntregas - calificadas;
 
+            var hashCorto = !string.IsNullOrEmpty(hashActualizado)
+                ? (hashActualizado.Length >= 12 ? hashActualizado[..12] : hashActualizado)
+                : "";
+
             return Json(new
             {
                 success = true,
-                message = "¡Actividad académica actualizada con éxito!",
+                message = versionActualizada.HasValue
+                    ? $"¡Versión {versionActualizada.Value} actualizada con éxito! (SHA-256: {hashCorto}...)"
+                    : "¡Actividad académica actualizada con éxito!",
+                version = versionActualizada,
+                hashSha256 = hashActualizado,
                 actividad = new
                 {
                     idActividad = actividad.IdActividad,
@@ -1505,6 +1536,18 @@ namespace ProyectoPAE.Controllers
             }
 
             actividad.Activo = false;
+
+            if (!string.IsNullOrWhiteSpace(actividad.ArchivoAdjunto))
+            {
+                _context.AsegurarEsquemaDocumentos();
+                var docAsociado = _context.Documentos.FirstOrDefault(d => d.ArchivoUrl == actividad.ArchivoAdjunto);
+                if (docAsociado != null)
+                {
+                    docAsociado.EstadoDocumento = "Inactivo";
+                    docAsociado.FechaActualizacion = DateTime.Today;
+                }
+            }
+
             _context.SaveChanges();
 
             return Json(new { success = true, message = "Actividad académica eliminada correctamente." });

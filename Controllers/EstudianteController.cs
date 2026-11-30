@@ -570,75 +570,86 @@ public class EstudianteController : Controller
         string? rutaArchivo = null;
         string? nombreArchivo = null;
 
-        // Procesar archivo si fue adjuntado
-        if (archivo != null && archivo.Length > 0)
+        try
         {
-            var extensionesPermitidas = new[] { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".jpg", ".jpeg", ".png" };
-            var extension = Path.GetExtension(archivo.FileName).ToLowerInvariant();
-
-            if (!extensionesPermitidas.Contains(extension))
-                return Json(new { success = false, message = "Tipo de archivo no permitido. Use: PDF, Word, Excel, PowerPoint, ZIP o imágenes." });
-
-            if (archivo.Length > 5 * 1024 * 1024) // 5 MB máximo según especificación
-                return Json(new { success = false, message = "El archivo supera el tamaño máximo permitido de 5 MB." });
-
-            // Guardado clasificado con numeración consecutiva en wwwroot/uploads/actividades/
-            var docRes = await _gestorDocumental.GuardarArchivoAsync(
-                archivo: archivo,
-                subcarpeta: "actividades",
-                idUsuario: userId.Value,
-                esCriticoMenor: false,
-                tipoEtiqueta: "Entrega de Actividad"
-            );
-
-            nombreArchivo = docRes.NombreOriginal;
-            rutaArchivo = docRes.RutaRelativa;
-        }
-
-        if (string.IsNullOrWhiteSpace(comentario) && (archivo == null || archivo.Length == 0))
-        {
-            return Json(new { success = false, message = "Debe ingresar una respuesta en texto o adjuntar un archivo (máximo 5 MB)." });
-        }
-
-        if (entregaExistente != null)
-        {
-            // Actualizar entrega existente
-            if (rutaArchivo != null)
+            // Procesar archivo si fue adjuntado
+            if (archivo != null && archivo.Length > 0)
             {
-                entregaExistente.ArchivoRuta = rutaArchivo;
-                entregaExistente.ArchivoNombre = archivo!.FileName;
+                var extensionesPermitidas = new[] { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".jpg", ".jpeg", ".png" };
+                var extension = Path.GetExtension(archivo.FileName).ToLowerInvariant();
+
+                if (!extensionesPermitidas.Contains(extension))
+                    return Json(new { success = false, message = "Tipo de archivo no permitido. Use: PDF, Word, Excel, PowerPoint, ZIP o imágenes." });
+
+                if (archivo.Length > 5 * 1024 * 1024) // 5 MB máximo según especificación
+                    return Json(new { success = false, message = "El archivo supera el tamaño máximo permitido de 5 MB." });
+
+                if (!GestorDocumentalService.ValidarCabeceraBinaria(archivo, out string errorSeguridad))
+                    return Json(new { success = false, message = errorSeguridad });
+
+                // Guardado clasificado con numeración consecutiva en wwwroot/uploads/actividades/
+                var docRes = await _gestorDocumental.GuardarArchivoAsync(
+                    archivo: archivo,
+                    subcarpeta: "actividades",
+                    idUsuario: userId.Value,
+                    esCriticoMenor: false,
+                    tipoEtiqueta: "Entrega de Actividad"
+                );
+
+                nombreArchivo = docRes.NombreOriginal;
+                rutaArchivo = docRes.RutaRelativa;
             }
-            if (!string.IsNullOrEmpty(comentario))
+
+            if (string.IsNullOrWhiteSpace(comentario) && (archivo == null || archivo.Length == 0))
             {
-                entregaExistente.Comentario = comentario;
+                return Json(new { success = false, message = "Debe ingresar una respuesta en texto o adjuntar un archivo (máximo 5 MB)." });
             }
-            entregaExistente.FechaEntrega = DateTime.Now;
-            entregaExistente.Estado = "Entregado";
-        }
-        else
-        {
-            // Nueva entrega
-            var nuevaEntrega = new EntregaActividad
+
+            if (entregaExistente != null)
             {
-                IdActividad = idActividad,
-                IdEstudiante = userId.Value,
-                ArchivoRuta = rutaArchivo,
-                ArchivoNombre = archivo?.FileName,
-                Comentario = comentario,
-                FechaEntrega = DateTime.Now,
-                Estado = "Entregado"
-            };
-            _context.EntregasActividades.Add(nuevaEntrega);
+                // Actualizar entrega existente
+                if (rutaArchivo != null)
+                {
+                    entregaExistente.ArchivoRuta = rutaArchivo;
+                    entregaExistente.ArchivoNombre = archivo!.FileName;
+                }
+                if (!string.IsNullOrEmpty(comentario))
+                {
+                    entregaExistente.Comentario = comentario;
+                }
+                entregaExistente.FechaEntrega = DateTime.Now;
+                entregaExistente.Estado = "Entregado";
+            }
+            else
+            {
+                // Nueva entrega
+                var nuevaEntrega = new EntregaActividad
+                {
+                    IdActividad = idActividad,
+                    IdEstudiante = userId.Value,
+                    ArchivoRuta = rutaArchivo,
+                    ArchivoNombre = archivo?.FileName,
+                    Comentario = comentario,
+                    FechaEntrega = DateTime.Now,
+                    Estado = "Entregado"
+                };
+                _context.EntregasActividades.Add(nuevaEntrega);
+            }
+
+            _context.SaveChanges();
+
+            return Json(new
+            {
+                success = true,
+                message = "¡Tu actividad fue enviada exitosamente con el texto y archivos adjuntos!",
+                archivoNombre = archivo?.FileName
+            });
         }
-
-        _context.SaveChanges();
-
-        return Json(new
+        catch (Exception ex)
         {
-            success = true,
-            message = "¡Tu actividad fue enviada exitosamente con el texto y archivos adjuntos!",
-            archivoNombre = archivo?.FileName
-        });
+            var detalle = ex.InnerException?.Message ?? ex.Message;
+            return Json(new { success = false, message = $"No se pudo guardar la entrega: {detalle}" });
+        }
     }
 
     /// <summary>
@@ -837,13 +848,16 @@ public class EstudianteController : Controller
 
     [HttpPost]
     [RequierePermiso(Permisos.ParticiparComoEstudiante)]
-    public async Task<IActionResult> SubirDocumentoExtraCurso(int idInscripcion, string tipoDocumento, IFormFile? archivo)
+    public async Task<IActionResult> SubirDocumentoExtraCurso(int idInscripcion, string tipoDocumento, IFormFile? archivo, bool aceptoPoliticaMenor = false)
     {
         _context.AsegurarEsquemaExtracurriculares();
 
         var userId = HttpContext.Session.GetInt32("UserId");
         if (userId == null)
             return Json(new { success = false, message = "Sesión no válida." });
+
+        if (!aceptoPoliticaMenor)
+            return Json(new { success = false, message = "Debe aceptar explícitamente la cláusula de tratamiento y conservación de datos de menores de edad (Art. 2.2.2.25.2.9 del Decreto 1074 de 2015) antes de subir documentos." });
 
         if (archivo == null || archivo.Length == 0)
             return Json(new { success = false, message = "Debe seleccionar un archivo para subir." });
@@ -863,17 +877,11 @@ public class EstudianteController : Controller
         if (archivo.Length > 5 * 1024 * 1024)
             return Json(new { success = false, message = "El archivo supera el tamaño máximo permitido de 5 MB." });
 
-        // Identificación de documentos con datos sensibles de menores según Decreto 1074/2015 Art. 2.2.2.25.2.9
-        var tipoDocMin = tipoDocumento.ToLowerInvariant();
-        bool esCriticoMenor = tipoDocMin.Contains("foto") ||
-                              tipoDocMin.Contains("carnet") ||
-                              tipoDocMin.Contains("paz") ||
-                              tipoDocMin.Contains("salvo") ||
-                              tipoDocMin.Contains("tarjeta") ||
-                              tipoDocMin.Contains("identidad") ||
-                              tipoDocMin.Contains("eps") ||
-                              tipoDocMin.Contains("medico") ||
-                              tipoDocMin.Contains("salud");
+        if (!GestorDocumentalService.ValidarCabeceraBinaria(archivo, out string errorSeguridad))
+            return Json(new { success = false, message = errorSeguridad });
+
+        // Todos los documentos de inscripción de menores en extracurriculares son confidenciales/sensibles (Decreto 1074/2015 Art. 2.2.2.25.2.9)
+        bool esCriticoMenor = true;
 
         // Almacenamiento seguro clasificado con numeración consecutiva y registro en DOCUMENTO, VERSION y ETIQUETAS
         var docResultado = await _gestorDocumental.GuardarArchivoAsync(
@@ -881,7 +889,7 @@ public class EstudianteController : Controller
             subcarpeta: "extracurriculares",
             idUsuario: userId.Value,
             esCriticoMenor: esCriticoMenor,
-            tipoEtiqueta: $"Extracurricular: {tipoDocumento}"
+            tipoEtiqueta: $"Confidencial / Sensible - Menor de Edad ({tipoDocumento})"
         );
 
         var rutaWeb = docResultado.RutaRelativa;

@@ -428,8 +428,8 @@ namespace ProyectoPAE.Controllers
 
                     var todosDocsSubidos = _context.ExtraDocumentosInscripciones.ToList();
                     var todosCursosExtra = _context.ExtraCursos
-                        .OrderByDescending(c => c.Activo)
-                        .ThenBy(c => c.FechaInicio)
+                        .Where(c => c.Activo)
+                        .OrderBy(c => c.FechaInicio)
                         .ToList();
 
                     var listaViewModelExtra = todosCursosExtra.Select(c =>
@@ -504,6 +504,7 @@ namespace ProyectoPAE.Controllers
             {
                 _context.AsegurarEsquemaExtracurriculares();
                 var cursosExtraDocente = _context.ExtraCursos
+                    .Where(c => c.Activo)
                     .OrderByDescending(c => c.IdExtraCurso)
                     .ToList();
 
