@@ -3,6 +3,7 @@
     ViewData["Title"] = "Editar Mi Perfil";
     var pendiente = ViewBag.CambioCorreoPendiente as ProyectoPAE.Models.CambioCorreo;
     string? errorCorreo = TempData["ErrorCorreo"] as string;
+    string? errorPerfil = TempData["ErrorPerfil"] as string;
 }
 
 <div class="container mt-5">
@@ -14,15 +15,26 @@
             </a>
         </div>
         <div class="card-body p-4">
+            @if (!string.IsNullOrEmpty(errorPerfil))
+            {
+                <div class="alert alert-danger" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill me-1"></i>@errorPerfil
+                </div>
+            }
+
             <form asp-action="ActualizarPerfil" method="post">
                 <div class="row">
                     <div class="col-md-6 mb-3">
-                        <label class="form-label fw-bold">Teléfono</label>
-                        <input asp-for="TELEFONO" class="form-control" type="tel" />
+                        <label asp-for="TELEFONO" class="form-label fw-bold">Teléfono</label>
+                        <input asp-for="TELEFONO" class="form-control" type="tel" maxlength="20"
+                               pattern="[0-9+\-\s()]{7,20}"
+                               title="Ingresa entre 7 y 20 caracteres válidos (dígitos, espacios, +, -, paréntesis)."
+                               placeholder="Ej: 300 123 4567" />
                     </div>
                     <div class="col-md-6 mb-3">
-                        <label class="form-label fw-bold">Dirección de Residencia</label>
-                        <input asp-for="DIRECCION" class="form-control" />
+                        <label asp-for="DIRECCION" class="form-label fw-bold">Dirección de Residencia</label>
+                        <input asp-for="DIRECCION" class="form-control" maxlength="200"
+                               placeholder="Ej: Calle 10 # 20-30" />
                     </div>
                 </div>
 

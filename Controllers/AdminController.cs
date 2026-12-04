@@ -1112,6 +1112,7 @@ namespace ProyectoPAE.Controllers
         /// Verifica los 9 escenarios obligatorios solicitados por el usuario.
         /// </summary>
         [HttpGet]
+        [RequierePermiso(Permisos.AdministrarUsuarios)]
         public async Task<IActionResult> EjecutarPruebasMatriculas()
         {
             var resultados = new List<object>();

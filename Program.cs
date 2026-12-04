@@ -74,6 +74,26 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// Evitar que el navegador almacene en caché vistas HTML o respuestas JSON tras cerrar sesión
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var contentType = context.Response.ContentType ?? "";
+        if (contentType.Contains("text/html", StringComparison.OrdinalIgnoreCase) ||
+            contentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0";
+            context.Response.Headers["Pragma"] = "no-cache";
+            context.Response.Headers["Expires"] = "0";
+        }
+        return Task.CompletedTask;
+    });
+
+    await next();
+});
+
 // Los archivos en /uploads se atienden vía ArchivosController para validar existencia física,
 // registrar incidentes 404 en auditoría y evitar caché de archivos eliminados.
 app.UseWhen(
@@ -91,7 +111,10 @@ var localizationOptions = new RequestLocalizationOptions
 };
 // Solo usar la cookie explícita del usuario para que por defecto SIEMPRE arranque en Español
 localizationOptions.RequestCultureProviders.Clear();
-localizationOptions.RequestCultureProviders.Add(new CookieRequestCultureProvider());
+localizationOptions.RequestCultureProviders.Add(new CookieRequestCultureProvider
+{
+    CookieName = IdiomaService.NombreCookieIdioma
+});
 app.UseRequestLocalization(localizationOptions);
 
 // 6. HABILITAR POLÍTICAS DE COOKIES, SESIONES Y AUTORIZACIÓN

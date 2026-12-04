@@ -311,7 +311,10 @@ namespace ProyectoPAE.Controllers
         {
             var rol = (HttpContext.Session.GetString("UserRol") ?? "").ToLower().Trim();
             var idUsuario = HttpContext.Session.GetInt32("UserId");
-
+            if (!idUsuario.HasValue || string.IsNullOrEmpty(rol))
+            {
+                return RedirectToAction("Index", "Login");
+            }
             // ── CASO A: DOCENTE / PROFESOR ──
             if (rol == "docente" || rol == "profesor")
             {
@@ -906,3 +909,4 @@ namespace ProyectoPAE.Controllers
         }
     }
 }
+

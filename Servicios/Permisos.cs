@@ -145,20 +145,30 @@ namespace ProyectoPAE.Servicios
         public void OnAuthorization(AuthorizationFilterContext context)
         {
             var httpContext = context.HttpContext;
+            var userId = httpContext.Session.GetInt32("UserId");
             var rol = Permisos.RolActual(httpContext);
+            var headers = httpContext.Request.Headers;
+            bool esAjax = headers["X-Requested-With"] == "XMLHttpRequest" ||
+                          (headers.ContainsKey("Accept") && headers["Accept"].ToString().Contains("application/json", StringComparison.OrdinalIgnoreCase));
 
-            if (string.IsNullOrEmpty(rol))
+            if (!userId.HasValue || string.IsNullOrEmpty(rol))
             {
-                context.Result = new RedirectToActionResult("Index", "Login", null);
+                if (esAjax)
+                {
+                    context.Result = new JsonResult(new { success = false, message = "Tu sesión ha expirado. Inicia sesión nuevamente." })
+                    {
+                        StatusCode = StatusCodes.Status401Unauthorized
+                    };
+                }
+                else
+                {
+                    context.Result = new RedirectToActionResult("Index", "Login", null);
+                }
                 return;
             }
 
             if (!Permisos.TienePermiso(rol, Permiso))
             {
-                var headers = httpContext.Request.Headers;
-                bool esAjax = headers["X-Requested-With"] == "XMLHttpRequest" ||
-                              (headers.ContainsKey("Accept") && headers["Accept"].ToString().Contains("application/json"));
-
                 if (esAjax)
                 {
                     context.Result = new JsonResult(new { success = false, message = "No tienes permiso para realizar esta acción." })

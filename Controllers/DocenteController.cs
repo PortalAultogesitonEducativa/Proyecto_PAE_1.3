@@ -32,11 +32,11 @@ namespace ProyectoPAE.Controllers
             _context.AsegurarEsquemaLogros();
 
             // 1. Verificación de sesión y autorización por rol (docente o admin)
-            var rol = (HttpContext.Session.GetString("UserRol") ?? "").ToLower().Trim();
-            if (rol != "docente" && rol != "admin" && rol != "profesor") return RedirectToAction("Index", "Login");
-
             var userId = HttpContext.Session.GetInt32("UserId");
-            var usuarioActual = userId.HasValue ? _context.Usuarios.Find(userId.Value) : null;
+            var rol = (HttpContext.Session.GetString("UserRol") ?? "").ToLower().Trim();
+            if (!userId.HasValue || (rol != "docente" && rol != "admin" && rol != "profesor")) return RedirectToAction("Index", "Login");
+
+            var usuarioActual = _context.Usuarios.Find(userId.Value);
 
             // 2. Obtención de estudiantes registrados en el sistema
             var estudiantes = _context.Usuarios.Where(u => u.ROL == "estudiante" && u.ACTIVO).ToList();
@@ -326,6 +326,7 @@ namespace ProyectoPAE.Controllers
         /// Obtiene los logros activos para un curso/grado, materia y período específico.
         /// </summary>
         [HttpGet]
+        [RequierePermiso(Permisos.GestionarClases)]
         public JsonResult ObtenerLogros(string grado, string materia, int periodo = 1)
         {
             _context.AsegurarEsquemaLogros();
@@ -1074,6 +1075,7 @@ namespace ProyectoPAE.Controllers
         }
 
         [HttpGet]
+        [RequierePermiso(Permisos.GestionarClases)]
         public IActionResult ObtenerActividadPorId(int idActividad)
         {
             _context.AsegurarEsquemaActividades();
@@ -1231,12 +1233,17 @@ namespace ProyectoPAE.Controllers
         }
 
         [HttpGet]
+        [RequierePermiso(Permisos.GestionarClases)]
         public IActionResult ObtenerActividadesDocente()
         {
             _context.AsegurarEsquemaActividades();
 
             var userId = HttpContext.Session.GetInt32("UserId");
             var rol = (HttpContext.Session.GetString("UserRol") ?? "").ToLower().Trim();
+            if (!userId.HasValue)
+            {
+                return StatusCode(StatusCodes.Status401Unauthorized, new { success = false, message = "Sesión inválida." });
+            }
 
             var usr = _context.Usuarios.Find(userId);
             var prof = _context.PROFESOR.FirstOrDefault(p => (p.id_usuario != null && p.id_usuario == userId) ||
@@ -1557,6 +1564,7 @@ namespace ProyectoPAE.Controllers
         /// Consulta comentarios de clase o privados para el docente.
         /// </summary>
         [HttpGet]
+        [RequierePermiso(Permisos.ConsultarSeguimiento)]
         public IActionResult ObtenerComentariosActividadDocente(int idActividad, int? idEstudiantePrivado)
         {
             _context.AsegurarEsquemaActividades();
@@ -1590,6 +1598,7 @@ namespace ProyectoPAE.Controllers
         /// Registra respuesta o comentario de clase/privado del docente.
         /// </summary>
         [HttpPost]
+        [RequierePermiso(Permisos.GestionarClases)]
         public IActionResult GuardarComentarioActividadDocente(int idActividad, string mensaje, bool esPrivado = false, int? idEstudiantePrivado = null)
         {
             _context.AsegurarEsquemaActividades();
