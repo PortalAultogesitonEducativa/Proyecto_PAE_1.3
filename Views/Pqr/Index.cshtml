@@ -47,7 +47,14 @@
                         </p>
                     </div>
 
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <a href="@Url.Action("ExportarPdf", "Pqr", new { busqueda = busqueda, tipo = tipoFiltro, estado = estadoFiltro })"
+                           id="btnExportarPqrPdf"
+                           target="_blank"
+                           class="btn btn-danger fw-semibold rounded-pill px-3 shadow-sm"
+                           title="Descargar reporte PDF con los filtros actuales">
+                            <i class="bi bi-file-earmark-pdf-fill me-1"></i> Exportar PDF
+                        </a>
                         <button type="button" class="btn btn-warning text-dark fw-bold rounded-pill px-4 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCrearPqr">
                             <i class="bi bi-plus-circle-fill me-1"></i> Radicar PQR
                         </button>
@@ -637,6 +644,21 @@
                 btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Guardando...';
             }
             return true;
+        }
+
+        // Sincronizar los filtros actuales del formulario con el botón Exportar PDF
+        const btnExportarPdf = document.getElementById('btnExportarPqrPdf');
+        if (btnExportarPdf) {
+            btnExportarPdf.addEventListener('click', function () {
+                const form = document.getElementById('formFiltroPqr');
+                if (!form) return;
+                const busqueda = form.querySelector('input[name="busqueda"]')?.value || '';
+                const tipo = form.querySelector('select[name="tipo"]')?.value || 'todos';
+                const estado = form.querySelector('select[name="estado"]')?.value || 'todos';
+                const baseUrl = '@Url.Action("ExportarPdf", "Pqr")';
+                const params = new URLSearchParams({ busqueda, tipo, estado });
+                this.href = `${baseUrl}?${params.toString()}`;
+            });
         }
     </script>
 }

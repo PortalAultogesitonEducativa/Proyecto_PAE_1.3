@@ -1,0 +1,297 @@
+@model IEnumerable<ProyectoPAE.Models.Pqr>
+@{
+    Layout = null;
+    var lista = Model?.ToList() ?? new List<ProyectoPAE.Models.Pqr>();
+    DateTime fechaGeneracion = ViewBag.FechaGeneracion is DateTime f ? f : DateTime.Now;
+    string busqueda = ViewBag.Busqueda ?? "";
+    string tipoFiltro = ViewBag.Tipo ?? "todos";
+    string estadoFiltro = ViewBag.Estado ?? "todos";
+    bool esGestor = ViewBag.EsGestor ?? false;
+
+    int total = lista.Count;
+    int recibidas = lista.Count(p => p.Estado == "Recibida");
+    int enRevision = lista.Count(p => p.Estado == "En revisión");
+    int respondidas = lista.Count(p => p.Estado == "Respondida");
+    int cerradas = lista.Count(p => p.Estado == "Cerrada");
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <title>Reporte de PQR - Sistema PAE</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 11px;
+            color: #1f2937;
+            margin: 0;
+            padding: 0;
+        }
+        .header {
+            background-color: #0d2a4a;
+            color: #ffffff;
+            padding: 14px 18px;
+            border-radius: 6px;
+            margin-bottom: 12px;
+        }
+        .header-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .header-title {
+            font-size: 17px;
+            font-weight: bold;
+            margin: 0 0 3px 0;
+            color: #ffffff;
+        }
+        .header-sub {
+            font-size: 11px;
+            color: #dbeafe;
+            margin: 0;
+        }
+        .header-meta {
+            text-align: right;
+            font-size: 10px;
+            color: #e2e8f0;
+            vertical-align: middle;
+        }
+        .filtros-box {
+            background-color: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-left: 4px solid #e67e22;
+            padding: 8px 12px;
+            margin-bottom: 12px;
+            border-radius: 4px;
+            font-size: 10.5px;
+        }
+        .stats-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 6px 0;
+            margin: 0 -6px 12px -6px;
+        }
+        .stat-card {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 7px 10px;
+            text-align: center;
+            width: 20%;
+        }
+        .stat-label {
+            font-size: 9px;
+            text-transform: uppercase;
+            color: #475569;
+            font-weight: bold;
+        }
+        .stat-val {
+            font-size: 15px;
+            font-weight: bold;
+            color: #0d2a4a;
+            margin-top: 2px;
+        }
+        table.data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 4px;
+        }
+        table.data-table thead th {
+            background-color: #0d2a4a;
+            color: #ffffff;
+            text-align: left;
+            padding: 7px 6px;
+            font-size: 10px;
+            border: 1px solid #0d2a4a;
+        }
+        table.data-table tbody td {
+            padding: 7px 6px;
+            border: 1px solid #cbd5e1;
+            vertical-align: top;
+            font-size: 10px;
+            line-height: 1.35;
+        }
+        table.data-table tbody tr:nth-child(even) {
+            background-color: #f8fafc;
+        }
+        .radicado {
+            font-weight: bold;
+            color: #0d2a4a;
+            font-size: 10.5px;
+        }
+        .muted {
+            color: #64748b;
+            font-size: 9.5px;
+        }
+        .badge {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 9px;
+            font-weight: bold;
+        }
+        .b-recibida { background: #fef3c7; color: #92400e; }
+        .b-revision { background: #cffafe; color: #155e75; }
+        .b-respondida { background: #dcfce7; color: #166534; }
+        .b-cerrada { background: #e2e8f0; color: #334155; }
+        .b-tipo { background: #e0e7ff; color: #1e3a8a; }
+        .respuesta-box {
+            background: #f0fdf4;
+            border-left: 3px solid #16a34a;
+            padding: 4px 6px;
+            border-radius: 2px;
+        }
+        .sin-respuesta {
+            color: #9ca3af;
+            font-style: italic;
+        }
+        .footer {
+            margin-top: 12px;
+            padding-top: 6px;
+            border-top: 1px solid #cbd5e1;
+            font-size: 9.5px;
+            color: #64748b;
+            text-align: right;
+        }
+        tr { page-break-inside: avoid; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <table class="header-table">
+            <tr>
+                <td>
+                    <div class="header-title">REPORTE DE PETICIONES, QUEJAS Y RECLAMOS (PQR)</div>
+                    <div class="header-sub">Portal de Autogestión Educativa (PAE) &bull; @(esGestor ? "Consolidado Institucional" : "Mis Solicitudes Radicadas")</div>
+                </td>
+                <td class="header-meta">
+                    <strong>Generado:</strong> @fechaGeneracion.ToString("dd/MM/yyyy HH:mm")<br />
+                    <strong>Total registros:</strong> @total
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="filtros-box">
+        <strong>Filtros aplicados:</strong>
+        Tipo: <strong>@(tipoFiltro == "todos" ? "Todos" : tipoFiltro)</strong> &nbsp;|&nbsp;
+        Estado: <strong>@(estadoFiltro == "todos" ? "Todos" : estadoFiltro)</strong>
+        @if (!string.IsNullOrWhiteSpace(busqueda))
+        {
+            <span>&nbsp;|&nbsp; Búsqueda: <strong>"@busqueda"</strong></span>
+        }
+    </div>
+
+    <table class="stats-table">
+        <tr>
+            <td class="stat-card">
+                <div class="stat-label">Total</div>
+                <div class="stat-val">@total</div>
+            </td>
+            <td class="stat-card">
+                <div class="stat-label">Recibidas</div>
+                <div class="stat-val" style="color:#b45309;">@recibidas</div>
+            </td>
+            <td class="stat-card">
+                <div class="stat-label">En Revisión</div>
+                <div class="stat-val" style="color:#0e7490;">@enRevision</div>
+            </td>
+            <td class="stat-card">
+                <div class="stat-label">Respondidas</div>
+                <div class="stat-val" style="color:#15803d;">@respondidas</div>
+            </td>
+            <td class="stat-card">
+                <div class="stat-label">Cerradas</div>
+                <div class="stat-val" style="color:#475569;">@cerradas</div>
+            </td>
+        </tr>
+    </table>
+
+    @if (!lista.Any())
+    {
+        <div style="padding:24px; text-align:center; border:1px solid #cbd5e1; border-radius:4px; color:#64748b;">
+            No se encontraron solicitudes PQR con los filtros seleccionados.
+        </div>
+    }
+    else
+    {
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width:12%;">Radicado / Fecha</th>
+                    <th style="width:16%;">Solicitante</th>
+                    <th style="width:9%;">Tipo</th>
+                    <th style="width:27%;">Asunto y Descripción</th>
+                    <th style="width:11%;">Estado / Plazo</th>
+                    <th style="width:25%;">Respuesta Institucional</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var p in lista)
+                {
+                    string claseEstado = p.Estado switch
+                    {
+                        "Recibida" => "b-recibida",
+                        "En revisión" => "b-revision",
+                        "Respondida" => "b-respondida",
+                        _ => "b-cerrada"
+                    };
+                    <tr>
+                        <td>
+                            <div class="radicado">@p.CodigoRadicado</div>
+                            <div class="muted">@p.FechaRegistro.ToString("dd/MM/yyyy HH:mm")</div>
+                        </td>
+                        <td>
+                            <strong>@p.NombreUsuario</strong><br />
+                            <span class="muted">Rol: @p.RolUsuario</span>
+                            @if (!string.IsNullOrWhiteSpace(p.CorreoUsuario))
+                            {
+                                <br /><span class="muted">@p.CorreoUsuario</span>
+                            }
+                        </td>
+                        <td>
+                            <span class="badge b-tipo">@p.Tipo</span>
+                        </td>
+                        <td>
+                            <strong>@p.Asunto</strong><br />
+                            <span>@p.Descripcion</span>
+                            @if (!string.IsNullOrWhiteSpace(p.NombreArchivoOriginal))
+                            {
+                                <div class="muted" style="margin-top:3px;">Adjunto: @p.NombreArchivoOriginal</div>
+                            }
+                        </td>
+                        <td>
+                            <span class="badge @claseEstado">@p.Estado</span><br />
+                            <span class="muted">Plazo: @p.DiasHabilesPlazo d. hábiles</span><br />
+                            <span class="muted">Límite: @p.FechaLimiteRespuesta.ToString("dd/MM/yyyy")</span>
+                        </td>
+                        <td>
+                            @if (!string.IsNullOrWhiteSpace(p.Respuesta))
+                            {
+                                <div class="respuesta-box">
+                                    <div>@p.Respuesta</div>
+                                    <div class="muted" style="margin-top:4px;">
+                                        <strong>Por:</strong> @(string.IsNullOrWhiteSpace(p.RespondidoPor) ? "Administración PAE" : p.RespondidoPor)
+                                        @if (p.FechaRespuesta.HasValue)
+                                        {
+                                            <span>&bull; @p.FechaRespuesta.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="sin-respuesta">Pendiente de respuesta</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <div class="footer">
+        Sistema de Gestión PAE &bull; Documento generado automáticamente conforme a los filtros vigentes.
+    </div>
+</body>
+</html>

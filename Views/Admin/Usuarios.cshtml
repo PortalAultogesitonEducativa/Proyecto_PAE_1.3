@@ -40,11 +40,35 @@
             }
         </div>
 
-        <form method="get" asp-action="Usuarios" class="row g-3 mb-4">
-            <div class="col-md-10">
-                <input type="text" name="buscar" class="form-control" placeholder="Buscar por nombre o rol...">
+        <form method="get" asp-action="Usuarios" class="row g-3 align-items-end mb-4">
+            <div class="col-12 col-md-3">
+                <label class="form-label small text-muted mb-1">Nombre</label>
+                <input type="text" name="nombre" class="form-control" placeholder="Ej: Carlos" value="@ViewBag.FiltroNombre">
             </div>
-            <div class="col-md-2">
+            <div class="col-12 col-md-3">
+                <label class="form-label small text-muted mb-1">Documento</label>
+                <input type="text" name="documento" class="form-control" placeholder="Ej: 1098765432" value="@ViewBag.FiltroDocumento">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Estado</label>
+                <select name="estado" class="form-select">
+                    <option value="todos" selected="@((string?)ViewBag.FiltroEstado == "todos" || string.IsNullOrEmpty((string?)ViewBag.FiltroEstado))">Todos</option>
+                    <option value="activo" selected="@((string?)ViewBag.FiltroEstado == "activo")">Activo</option>
+                    <option value="inactivo" selected="@((string?)ViewBag.FiltroEstado == "inactivo")">Inactivo</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1">Rol</label>
+                <select name="rol" class="form-select">
+                    <option value="todos" selected="@((string?)ViewBag.FiltroRol == "todos" || string.IsNullOrEmpty((string?)ViewBag.FiltroRol))">Todos</option>
+                    <option value="admin" selected="@((string?)ViewBag.FiltroRol == "admin")">Admin</option>
+                    <option value="coordinador" selected="@((string?)ViewBag.FiltroRol == "coordinador")">Coordinador</option>
+                    <option value="docente" selected="@((string?)ViewBag.FiltroRol == "docente")">Docente</option>
+                    <option value="estudiante" selected="@((string?)ViewBag.FiltroRol == "estudiante")">Estudiante</option>
+                    <option value="acudiente" selected="@((string?)ViewBag.FiltroRol == "acudiente")">Acudiente</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-2">
                 <button type="submit" class="btn btn-pae-search w-100">
                     <i class="bi bi-search me-1"></i> Buscar
                 </button>
@@ -53,8 +77,8 @@
     </div>
 
     <div class="d-flex justify-content-between align-items-center mb-3">
-        <h3 class="fw-bold" style="color: var(--pae-primary);">Lista de Usuarios</h3>
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalRegistroUsuario">
+        <h3 class="fw-bold mb-0" style="color: var(--pae-primary);">Lista de Usuarios</h3>
+        <button type="button" class="btn btn-pae-search" data-bs-toggle="modal" data-bs-target="#modalRegistroUsuario">
             <i class="bi bi-person-plus-fill me-1"></i> Registrar Usuario
         </button>
     </div>
