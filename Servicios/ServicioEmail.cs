@@ -1,18 +1,22 @@
 using System;
 using System.Net;
 using MailKit.Net.Smtp;
+using MailKit.Security;
 using MimeKit;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace ProyectoPAE.Services
 {
     public class ServicioEmail
     {
         private readonly IConfiguration _config;
+        private readonly ILogger<ServicioEmail> _logger;
 
-        public ServicioEmail(IConfiguration config)
+        public ServicioEmail(IConfiguration config, ILogger<ServicioEmail> logger)
         {
             _config = config;
+            _logger = logger;
         }
 
         public void EnviarCorreoRecuperacion(string destinatario, string nombre, string enlace)
@@ -127,15 +131,36 @@ namespace ProyectoPAE.Services
 
         private void Enviar(MimeMessage mensaje)
         {
+            var servidor = _config["Email:Servidor"] ?? "smtp.gmail.com";
+            var puerto = int.Parse(_config["Email:Puerto"] ?? "587");
+            var remitente = _config["Email:Remitente"]?.Trim();
+            // Google muestra las contraseñas de aplicación en grupos de 4 letras; eliminar espacios evita errores 535.
+            var password = (_config["Email:Password"] ?? string.Empty).Replace(" ", string.Empty).Trim();
+
             using var smtp = new SmtpClient();
-            smtp.Connect(
-                _config["Email:Servidor"],
-                int.Parse(_config["Email:Puerto"] ?? "587"),
-                MailKit.Security.SecureSocketOptions.StartTls
-            );
-            smtp.Authenticate(_config["Email:Remitente"], _config["Email:Password"]);
-            smtp.Send(mensaje);
-            smtp.Disconnect(true);
+            smtp.Timeout = 15000; // 15 segundos para evitar bloqueos prolongados
+
+            try
+            {
+                var opcionesSeguridad = puerto == 465
+                    ? SecureSocketOptions.SslOnConnect
+                    : SecureSocketOptions.StartTls;
+
+                smtp.Connect(servidor, puerto, opcionesSeguridad);
+                smtp.Authenticate(remitente, password);
+                smtp.Send(mensaje);
+                smtp.Disconnect(true);
+            }
+            catch (AuthenticationException ex)
+            {
+                _logger.LogError(ex, "Error de autenticación SMTP al conectar con {Servidor} como {Remitente}. Verifique la contraseña de aplicación de Gmail en Email:Password.", servidor, remitente);
+                throw new InvalidOperationException("No se pudo autenticar con el servidor de correo (credenciales o contraseña de aplicación de Gmail inválidas o revocadas).", ex);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error enviando correo vía {Servidor}:{Puerto}.", servidor, puerto);
+                throw;
+            }
         }
     }
 }

@@ -25,24 +25,49 @@ namespace ProyectoPAE.Controllers
 
         // RF 1.4: Buscar y visualizar usuarios
         [RequierePermiso(Permisos.AdministrarUsuarios)]
-        public IActionResult Usuarios(string buscar)
+        public IActionResult Usuarios(string? nombre, string? documento, string? estado, string? rol)
         {
-
-
-            // Traemos todos los usuarios
             var lista = _context.Usuarios.AsQueryable();
 
-
-            // Si hay algo en el buscador, filtramos por nombre, apellido o rol
-            if (!string.IsNullOrEmpty(buscar))
+            if (!string.IsNullOrWhiteSpace(nombre))
             {
-                lista = lista.Where(u => u.NOMBRES.Contains(buscar) ||
-                                         u.APELLIDOS.Contains(buscar) ||
-                                         u.ROL.Contains(buscar));
+                var n = nombre.Trim();
+                lista = lista.Where(u =>
+                    (u.NOMBRES != null && u.NOMBRES.Contains(n)) ||
+                    (u.APELLIDOS != null && u.APELLIDOS.Contains(n)) ||
+                    ((u.NOMBRES ?? "") + " " + (u.APELLIDOS ?? "")).Contains(n));
             }
 
+            if (!string.IsNullOrWhiteSpace(documento))
+            {
+                var doc = documento.Trim();
+                lista = lista.Where(u => u.NUM_DOCUMENTO != null && u.NUM_DOCUMENTO.Contains(doc));
+            }
 
-            return View(lista.ToList());
+            if (!string.IsNullOrWhiteSpace(estado) && !estado.Equals("todos", StringComparison.OrdinalIgnoreCase))
+            {
+                if (estado.Equals("activo", StringComparison.OrdinalIgnoreCase))
+                    lista = lista.Where(u => u.ACTIVO);
+                else if (estado.Equals("inactivo", StringComparison.OrdinalIgnoreCase))
+                    lista = lista.Where(u => !u.ACTIVO);
+            }
+
+            var resultados = lista.ToList();
+
+            if (!string.IsNullOrWhiteSpace(rol) && !rol.Equals("todos", StringComparison.OrdinalIgnoreCase))
+            {
+                var rolBuscado = Permisos.NormalizarRol(rol);
+                resultados = resultados
+                    .Where(u => Permisos.NormalizarRol(u.ROL) == rolBuscado)
+                    .ToList();
+            }
+
+            ViewBag.FiltroNombre = nombre ?? "";
+            ViewBag.FiltroDocumento = documento ?? "";
+            ViewBag.FiltroEstado = estado ?? "todos";
+            ViewBag.FiltroRol = rol ?? "todos";
+
+            return View(resultados);
         }
 
 

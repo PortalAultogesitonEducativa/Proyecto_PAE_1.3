@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ProyectoPAE.Models;
 using ProyectoPAE.Servicios;
+using Rotativa.AspNetCore;
 
 namespace ProyectoPAE.Controllers
 {
@@ -29,40 +30,13 @@ namespace ProyectoPAE.Controllers
             bool esAdmin = (rol == "admin");
             bool esGestor = esAdmin; // Únicamente el Administrador gestiona y tiene acceso administrativo global
 
-            var query = _context.PQRs.Where(p => p.Activo).AsQueryable();
-
-            // Los usuarios normales solo pueden ver sus propias solicitudes radicadas
-            if (!esGestor)
+            if (!esGestor && !userId.HasValue)
             {
-                if (!userId.HasValue)
-                {
-                    TempData["Error"] = "Su sesión no es válida. Por favor ingrese de nuevo.";
-                    return RedirectToAction("Index", "Login");
-                }
-                query = query.Where(p => p.IdUsuario == userId.Value);
+                TempData["Error"] = "Su sesión no es válida. Por favor ingrese de nuevo.";
+                return RedirectToAction("Index", "Login");
             }
 
-            // Filtro por término de búsqueda (asunto, código de radicado o descripción)
-            if (!string.IsNullOrWhiteSpace(busqueda))
-            {
-                var b = busqueda.Trim().ToLower();
-                query = query.Where(p => p.CodigoRadicado.ToLower().Contains(b) ||
-                                         p.Asunto.ToLower().Contains(b) ||
-                                         p.Descripcion.ToLower().Contains(b) ||
-                                         (esGestor && p.NombreUsuario.ToLower().Contains(b)));
-            }
-
-            // Filtro por tipo (Petición, Queja, Reclamo)
-            if (!string.IsNullOrWhiteSpace(tipo) && tipo.ToLower() != "todos")
-            {
-                query = query.Where(p => p.Tipo.ToLower() == tipo.ToLower());
-            }
-
-            // Filtro por estado (Recibida, En revisión, Respondida, Cerrada)
-            if (!string.IsNullOrWhiteSpace(estado) && estado.ToLower() != "todos")
-            {
-                query = query.Where(p => p.Estado.ToLower() == estado.ToLower());
-            }
+            var query = ConstruirQueryFiltrada(busqueda, tipo, estado, userId, esGestor);
 
             var lista = await query
                 .OrderByDescending(p => p.FechaRegistro)
@@ -86,6 +60,84 @@ namespace ProyectoPAE.Controllers
             }
 
             return View(lista);
+        }
+
+        // GET: /Pqr/ExportarPdf
+        [HttpGet]
+        public async Task<IActionResult> ExportarPdf(string? busqueda, string? tipo, string? estado)
+        {
+            int? userId = HttpContext.Session.GetInt32("UserId");
+            string rol = Permisos.RolActual(HttpContext);
+            bool esAdmin = (rol == "admin");
+            bool esGestor = esAdmin;
+
+            if (!esGestor && !userId.HasValue)
+            {
+                TempData["Error"] = "Su sesión no es válida. Por favor ingrese de nuevo.";
+                return RedirectToAction("Index", "Login");
+            }
+
+            var query = ConstruirQueryFiltrada(busqueda, tipo, estado, userId, esGestor);
+            var lista = await query
+                .OrderByDescending(p => p.FechaRegistro)
+                .ToListAsync();
+
+            var fechaOficial = await ObtenerFechaOficialServidorAsync();
+            ViewBag.Busqueda = busqueda ?? "";
+            ViewBag.Tipo = string.IsNullOrWhiteSpace(tipo) ? "todos" : tipo;
+            ViewBag.Estado = string.IsNullOrWhiteSpace(estado) ? "todos" : estado;
+            ViewBag.EsGestor = esGestor;
+            ViewBag.FechaGeneracion = fechaOficial;
+
+            string sufijoTipo = (!string.IsNullOrWhiteSpace(tipo) && !tipo.Equals("todos", StringComparison.OrdinalIgnoreCase))
+                ? "_" + tipo.Trim().Replace(" ", "_")
+                : "";
+            string sufijoEstado = (!string.IsNullOrWhiteSpace(estado) && !estado.Equals("todos", StringComparison.OrdinalIgnoreCase))
+                ? "_" + estado.Trim().Replace(" ", "_")
+                : "";
+            string sufijo = (string.IsNullOrEmpty(sufijoTipo) && string.IsNullOrEmpty(sufijoEstado))
+                ? "_Todas"
+                : sufijoTipo + sufijoEstado;
+
+            return new ViewAsPdf("ReportePdf", lista)
+            {
+                FileName = $"Reporte_PQR{sufijo}_{fechaOficial:yyyyMMdd_HHmm}.pdf",
+                PageSize = Rotativa.AspNetCore.Options.Size.Letter,
+                PageOrientation = Rotativa.AspNetCore.Options.Orientation.Landscape,
+                PageMargins = new Rotativa.AspNetCore.Options.Margins(12, 10, 12, 10),
+                CustomSwitches = "--enable-local-file-access"
+            };
+        }
+
+        private IQueryable<Pqr> ConstruirQueryFiltrada(string? busqueda, string? tipo, string? estado, int? userId, bool esGestor)
+        {
+            var query = _context.PQRs.Where(p => p.Activo).AsQueryable();
+
+            if (!esGestor && userId.HasValue)
+            {
+                query = query.Where(p => p.IdUsuario == userId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(busqueda))
+            {
+                var b = busqueda.Trim().ToLower();
+                query = query.Where(p => p.CodigoRadicado.ToLower().Contains(b) ||
+                                         p.Asunto.ToLower().Contains(b) ||
+                                         p.Descripcion.ToLower().Contains(b) ||
+                                         (esGestor && p.NombreUsuario.ToLower().Contains(b)));
+            }
+
+            if (!string.IsNullOrWhiteSpace(tipo) && tipo.ToLower() != "todos")
+            {
+                query = query.Where(p => p.Tipo.ToLower() == tipo.ToLower());
+            }
+
+            if (!string.IsNullOrWhiteSpace(estado) && estado.ToLower() != "todos")
+            {
+                query = query.Where(p => p.Estado.ToLower() == estado.ToLower());
+            }
+
+            return query;
         }
 
         // GET: /Pqr/Detalle/5

@@ -253,10 +253,21 @@ namespace ProyectoPAE.Controllers
 
                         // Enviar correo con enlace
                         string enlace = Url.Action("RestablecerContraseña", "Login", new { token }, Request.Scheme);
-                        _emailService.EnviarCorreoRecuperacion(user.CORREO_ELECTRONICO, user.NOMBRES, enlace);
+                        bool correoEnviado = true;
+                        try
+                        {
+                            _emailService.EnviarCorreoRecuperacion(user.CORREO_ELECTRONICO, user.NOMBRES, enlace);
+                        }
+                        catch (Exception ex)
+                        {
+                            correoEnviado = false;
+                            System.Diagnostics.Debug.WriteLine($"[Error Login/Bloqueo correo]: {ex.Message}");
+                        }
 
                         ViewBag.CuentaBloqueadaDefinitiva = true;
-                        ViewBag.MensajeBloqueo = "Ha fallado por tercera vez los 3 intentos permitidos. Por seguridad, su cuenta ha sido bloqueada de manera definitiva. Es OBLIGATORIO restablecer su contraseña para recuperar el acceso. Hemos enviado un enlace de recuperación a su correo electrónico.";
+                        ViewBag.MensajeBloqueo = correoEnviado
+                            ? "Ha fallado por tercera vez los 3 intentos permitidos. Por seguridad, su cuenta ha sido bloqueada de manera definitiva. Es OBLIGATORIO restablecer su contraseña para recuperar el acceso. Hemos enviado un enlace de recuperación a su correo electrónico."
+                            : "Ha fallado por tercera vez los 3 intentos permitidos. Por seguridad, su cuenta ha sido bloqueada de manera definitiva, pero no fue posible enviar el correo de recuperación en este momento. Contacte al administrador.";
                         return View("Index");
                     }
                 }
@@ -307,8 +318,11 @@ namespace ProyectoPAE.Controllers
         {
             ViewBag.Mensaje = "Si ese correo está registrado, recibirás un enlace en unos minutos.";
 
+            var correoNorm = (correo ?? "").Trim().ToLower();
             var user = _context.Usuarios
-                .FirstOrDefault(u => u.CORREO_ELECTRONICO == correo && u.ACTIVO == true);
+                .FirstOrDefault(u => u.CORREO_ELECTRONICO != null &&
+                                     u.CORREO_ELECTRONICO.Trim().ToLower() == correoNorm &&
+                                     u.ACTIVO == true);
 
             if (user == null)
                 return View("OlvideContraseña");
@@ -341,11 +355,20 @@ namespace ProyectoPAE.Controllers
                 Request.Scheme
             );
 
-            _emailService.EnviarCorreoRecuperacion(
-                user.CORREO_ELECTRONICO,
-                user.NOMBRES,
-                enlace
-            );
+            try
+            {
+                _emailService.EnviarCorreoRecuperacion(
+                    user.CORREO_ELECTRONICO,
+                    user.NOMBRES,
+                    enlace
+                );
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Error Login/SolicitarRecuperacion]: {ex.Message}");
+                ViewBag.Mensaje = null;
+                ViewBag.Error = "No fue posible enviar el correo de recuperación en este momento. Verifique la configuración del servicio de correo o contacte al administrador.";
+            }
 
             return View("OlvideContraseña");
         }
