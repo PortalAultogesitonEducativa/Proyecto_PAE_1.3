@@ -13,6 +13,16 @@ namespace ProyectoPAE.Servicios
     {
         public const string IdiomaPorDefecto = "es";
 
+        /// <summary>
+        /// Nombre de la cookie donde se guarda el idioma elegido por el usuario.
+        /// Se usa un nombre propio (en vez de ".AspNetCore.Culture") para que cookies antiguas
+        /// o de otros proyectos en localhost no fuercen el inglés al abrir la página.
+        /// </summary>
+        public const string NombreCookieIdioma = "PAE.IdiomaSesion";
+
+        /// <summary>Cookie anterior (persistente por 1 año). Ya no se usa; se elimina al cambiar de idioma.</summary>
+        public const string NombreCookieIdiomaAnterior = "PAE.Idioma";
+
         private static readonly HashSet<string> IdiomasSoportados = new() { "es", "en" };
 
         private static readonly Dictionary<string, Dictionary<string, string>> Diccionario = new()
@@ -77,7 +87,7 @@ namespace ProyectoPAE.Servicios
         {
             if (httpContext != null)
             {
-                string? cookieValor = httpContext.Request.Cookies[CookieRequestCultureProvider.DefaultCookieName];
+                string? cookieValor = httpContext.Request.Cookies[NombreCookieIdioma];
                 if (!string.IsNullOrWhiteSpace(cookieValor))
                 {
                     var parsed = CookieRequestCultureProvider.ParseCookieValue(cookieValor);
@@ -94,7 +104,8 @@ namespace ProyectoPAE.Servicios
                     return NormalizarIdioma(sesionIdioma);
             }
 
-            return NormalizarIdioma(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+            // Sin preferencia explícita del usuario: SIEMPRE español
+            return IdiomaPorDefecto;
         }
 
         /// <summary>

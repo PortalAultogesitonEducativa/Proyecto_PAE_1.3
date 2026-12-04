@@ -51,10 +51,11 @@ namespace ProyectoPAE.Controllers
         {
             var nombreUsuario = HttpContext.Session.GetString("NombreUsuario");
             var rolSesion = HttpContext.Session.GetString("UserRol");
+            var userIdSesion = HttpContext.Session.GetInt32("UserId");
             var userIdStr = HttpContext.Session.GetString("UserIdStr");
 
             // 2. Verificación de seguridad: si no hay sesión, redirecciona al Login
-            if (string.IsNullOrEmpty(nombreUsuario) || string.IsNullOrEmpty(rolSesion))
+            if (!userIdSesion.HasValue || string.IsNullOrEmpty(nombreUsuario) || string.IsNullOrEmpty(rolSesion))
             {
                 return RedirectToAction("Index", "Login");
             }
@@ -733,22 +734,53 @@ namespace ProyectoPAE.Controllers
             if (userId == null) return RedirectToAction("Index", "Login");
 
             var usuario = _context.Usuarios.Find(userId);
+            if (usuario == null) return RedirectToAction("Index", "Login");
+
             return View(usuario);
         }
 
         // 2. Procesar la actualización
         [HttpPost]
-        public IActionResult ActualizarPerfil(Usuario usuarioEditado)
+        [ValidateAntiForgeryToken]
+        public IActionResult ActualizarPerfil([Bind("TELEFONO,DIRECCION")] Usuario usuarioEditado)
         {
             var userId = HttpContext.Session.GetInt32("UserId");
             if (userId == null) return RedirectToAction("Index", "Login");
 
             var usuarioBd = _context.Usuarios.Find(userId);
-            if (usuarioBd != null)
+            if (usuarioBd == null) return RedirectToAction("Index", "Login");
+
+            string? telefonoLimpio = string.IsNullOrWhiteSpace(usuarioEditado.TELEFONO)
+                ? null
+                : usuarioEditado.TELEFONO.Trim();
+            string? direccionLimpia = string.IsNullOrWhiteSpace(usuarioEditado.DIRECCION)
+                ? null
+                : usuarioEditado.DIRECCION.Trim();
+
+            if (telefonoLimpio != null && !System.Text.RegularExpressions.Regex.IsMatch(telefonoLimpio, @"^[0-9+\-\s()]{7,20}$"))
             {
-                usuarioBd.TELEFONO = usuarioEditado.TELEFONO;
-                usuarioBd.DIRECCION = usuarioEditado.DIRECCION;
-                usuarioBd.CORREO_ELECTRONICO = usuarioEditado.CORREO_ELECTRONICO;
+                TempData["ErrorPerfil"] = "El número de teléfono debe tener entre 7 y 20 caracteres y contener solo dígitos, espacios o los símbolos +, -, ( ).";
+                return RedirectToAction("EditarPerfil");
+            }
+
+            if (direccionLimpia != null && direccionLimpia.Length > 200)
+            {
+                TempData["ErrorPerfil"] = "La dirección de residencia no puede superar los 200 caracteres.";
+                return RedirectToAction("EditarPerfil");
+            }
+
+            if (telefonoLimpio == usuarioBd.TELEFONO && direccionLimpia == usuarioBd.DIRECCION)
+            {
+                TempData["Mensaje"] = "No se detectaron cambios en tus datos de perfil.";
+                return RedirectToAction("Perfil");
+            }
+
+            try
+            {
+                // El correo electrónico se actualiza únicamente por el flujo de confirmación (CorreoController).
+                // Aquí solo se actualizan teléfono y dirección para evitar sobrescribir CORREO_ELECTRONICO con NULL.
+                usuarioBd.TELEFONO = telefonoLimpio;
+                usuarioBd.DIRECCION = direccionLimpia;
 
                 // Crear notificación de actualización de perfil
                 var notifPerfil = new Notificacion
@@ -763,10 +795,21 @@ namespace ProyectoPAE.Controllers
                 _context.Notificaciones.Add(notifPerfil);
 
                 _context.SaveChanges();
-                TempData["Mensaje"] = "Perfil actualizado correctamente";
+                TempData["Exito"] = "Perfil actualizado correctamente.";
+                return RedirectToAction("Perfil");
             }
-
-            return RedirectToAction("Perfil");
+            catch (DbUpdateException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Error ActualizarPerfil - DbUpdateException]: {ex.InnerException?.Message ?? ex.Message}");
+                TempData["ErrorPerfil"] = "No fue posible guardar los cambios en la base de datos. Verifica los datos e inténtalo nuevamente.";
+                return RedirectToAction("EditarPerfil");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Error ActualizarPerfil]: {ex.Message}");
+                TempData["ErrorPerfil"] = "Ocurrió un error inesperado al actualizar tu perfil. Por favor, inténtalo de nuevo.";
+                return RedirectToAction("EditarPerfil");
+            }
         }
 
         // 3. Cambiar contraseña desde el perfil
@@ -777,6 +820,7 @@ namespace ProyectoPAE.Controllers
             if (userId == null) return RedirectToAction("Index", "Login");
 
             var usuario = _context.Usuarios.Find(userId);
+            if (usuario == null) return RedirectToAction("Index", "Login");
 
             if (!VerificarPassword(contrasenaActual, usuario.CONTRASEÑA))
             {
@@ -846,9 +890,15 @@ namespace ProyectoPAE.Controllers
             return Json(new { valido });
         }
 
+        [HttpGet]
         public IActionResult RenovarSesion()
         {
-            var _ = HttpContext.Session.GetString("NombreUsuario");
+            var userId = HttpContext.Session.GetInt32("UserId");
+            var rol = HttpContext.Session.GetString("UserRol");
+            if (!userId.HasValue || string.IsNullOrEmpty(rol))
+            {
+                return Unauthorized();
+            }
             return Ok();
         }
 
@@ -1091,21 +1141,28 @@ namespace ProyectoPAE.Controllers
             });
         }
 
-        // ─── CAMBIO DE IDIOMA (INTERNACIONALIZACIÓN ES / EN) ────────────────────────
+       // ─── CAMBIO DE IDIOMA (INTERNACIONALIZACIÓN ES / EN) ────────────────────────
         [HttpGet]
         [HttpPost]
         public IActionResult CambiarIdioma(string cultura, string? returnUrl = null)
         {
             string idiomaValido = IdiomaService.NormalizarIdioma(cultura);
 
-            Response.Cookies.Append(
+            // Eliminar la cookie antigua (.AspNetCore.Culture) que podía dejar el sitio en inglés
+            Response.Cookies.Delete(
                 Microsoft.AspNetCore.Localization.CookieRequestCultureProvider.DefaultCookieName,
+                new CookieOptions { Path = "/" });
+            Response.Cookies.Delete(IdiomaService.NombreCookieIdiomaAnterior, new CookieOptions { Path = "/" });
+
+            Response.Cookies.Append(
+                IdiomaService.NombreCookieIdioma,
                 Microsoft.AspNetCore.Localization.CookieRequestCultureProvider.MakeCookieValue(
                     new Microsoft.AspNetCore.Localization.RequestCulture(idiomaValido)
                 ),
                 new CookieOptions
                 {
-                    Expires = DateTimeOffset.UtcNow.AddYears(1),
+                    // Sin "Expires": cookie de SESIÓN. Al cerrar el navegador se borra
+                    // y la página vuelve a abrir en español (idioma por defecto).
                     IsEssential = true,
                     HttpOnly = false,
                     SameSite = SameSiteMode.Lax,

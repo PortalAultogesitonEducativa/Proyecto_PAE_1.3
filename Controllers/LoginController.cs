@@ -21,6 +21,10 @@ namespace ProyectoPAE.Controllers
         // ─── LOGIN ────────────────────────────────────────────────────────────
         public IActionResult Index()
         {
+            if (HttpContext.Session.GetInt32("UserId").HasValue)
+            {
+                return RedirectToAction("Dashboard", "Home");
+            }
             string rol = HttpContext.Session.GetString("UserRol");
             if (rol != null)
             {
@@ -253,21 +257,10 @@ namespace ProyectoPAE.Controllers
 
                         // Enviar correo con enlace
                         string enlace = Url.Action("RestablecerContraseña", "Login", new { token }, Request.Scheme);
-                        bool correoEnviado = true;
-                        try
-                        {
-                            _emailService.EnviarCorreoRecuperacion(user.CORREO_ELECTRONICO, user.NOMBRES, enlace);
-                        }
-                        catch (Exception ex)
-                        {
-                            correoEnviado = false;
-                            System.Diagnostics.Debug.WriteLine($"[Error Login/Bloqueo correo]: {ex.Message}");
-                        }
+                        _emailService.EnviarCorreoRecuperacion(user.CORREO_ELECTRONICO, user.NOMBRES, enlace);
 
                         ViewBag.CuentaBloqueadaDefinitiva = true;
-                        ViewBag.MensajeBloqueo = correoEnviado
-                            ? "Ha fallado por tercera vez los 3 intentos permitidos. Por seguridad, su cuenta ha sido bloqueada de manera definitiva. Es OBLIGATORIO restablecer su contraseña para recuperar el acceso. Hemos enviado un enlace de recuperación a su correo electrónico."
-                            : "Ha fallado por tercera vez los 3 intentos permitidos. Por seguridad, su cuenta ha sido bloqueada de manera definitiva, pero no fue posible enviar el correo de recuperación en este momento. Contacte al administrador.";
+                        ViewBag.MensajeBloqueo = "Ha fallado por tercera vez los 3 intentos permitidos. Por seguridad, su cuenta ha sido bloqueada de manera definitiva. Es OBLIGATORIO restablecer su contraseña para recuperar el acceso. Hemos enviado un enlace de recuperación a su correo electrónico.";
                         return View("Index");
                     }
                 }
@@ -318,11 +311,8 @@ namespace ProyectoPAE.Controllers
         {
             ViewBag.Mensaje = "Si ese correo está registrado, recibirás un enlace en unos minutos.";
 
-            var correoNorm = (correo ?? "").Trim().ToLower();
             var user = _context.Usuarios
-                .FirstOrDefault(u => u.CORREO_ELECTRONICO != null &&
-                                     u.CORREO_ELECTRONICO.Trim().ToLower() == correoNorm &&
-                                     u.ACTIVO == true);
+                .FirstOrDefault(u => u.CORREO_ELECTRONICO == correo && u.ACTIVO == true);
 
             if (user == null)
                 return View("OlvideContraseña");
@@ -355,20 +345,11 @@ namespace ProyectoPAE.Controllers
                 Request.Scheme
             );
 
-            try
-            {
-                _emailService.EnviarCorreoRecuperacion(
-                    user.CORREO_ELECTRONICO,
-                    user.NOMBRES,
-                    enlace
-                );
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[Error Login/SolicitarRecuperacion]: {ex.Message}");
-                ViewBag.Mensaje = null;
-                ViewBag.Error = "No fue posible enviar el correo de recuperación en este momento. Verifique la configuración del servicio de correo o contacte al administrador.";
-            }
+            _emailService.EnviarCorreoRecuperacion(
+                user.CORREO_ELECTRONICO,
+                user.NOMBRES,
+                enlace
+            );
 
             return View("OlvideContraseña");
         }
@@ -474,7 +455,17 @@ namespace ProyectoPAE.Controllers
         public IActionResult Logout()
         {
             HttpContext.Session.Clear();
-            return RedirectToAction("Index", "Home");
+            Response.Cookies.Delete(".AspNetCore.Session", new CookieOptions
+            {
+                Path = "/",
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Lax
+            });
+            Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0";
+            Response.Headers["Pragma"] = "no-cache";
+            Response.Headers["Expires"] = "0";
+            return RedirectToAction("Index", "Login");
         }
 
         // ─── VALIDACIÓN DE CONTRASEÑA SEGURA (misma regla usada en HomeController) ──

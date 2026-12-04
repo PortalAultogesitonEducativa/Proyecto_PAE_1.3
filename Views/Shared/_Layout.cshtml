@@ -155,7 +155,6 @@
                                         </div>
                                     </div>
                                 }
-
                                 <div class="dropdown me-2">
                                     <button class="btn btn-link text-decoration-none dropdown-toggle d-flex align-items-center fw-bold"
                                             type="button" id="dropdownMenuPerfil" data-bs-toggle="dropdown" aria-expanded="false"
@@ -377,11 +376,18 @@
 
                             function continuarSesion() {
                                 // Hacer una petición al servidor para renovar la sesión
-                                fetch('/Home/RenovarSesion')
-                                    .then(() => {
+                                fetch('/Home/RenovarSesion', { cache: 'no-store' })
+                                    .then(res => {
+                                        if (!res.ok) {
+                                            window.location.replace('/Login/Index');
+                                            return;
+                                        }
                                         tiempoRestante = TIEMPO_SESION;
                                         modalMostrado  = false;
                                         if (modal) modal.hide();
+                                    })
+                                    .catch(() => {
+                                        window.location.replace('/Login/Index');
                                     });
                             }
 
@@ -394,6 +400,91 @@
                             });
 
                             iniciarTemporizador();
+
+                            // 1. Si el navegador restaura desde bfcache o historial atrás/adelante, verificar que la sesión siga activa
+                            window.addEventListener('pageshow', function (event) {
+                                if (event.persisted) {
+                                    document.body.style.display = 'none';
+                                    window.location.reload();
+                                    return;
+                                }
+
+                                const navEntries = performance.getEntriesByType('navigation');
+                                if (navEntries.length > 0 && navEntries[0].type === 'back_forward') {
+                                    fetch('/Home/RenovarSesion', { cache: 'no-store' })
+                                        .then(res => {
+                                            if (!res.ok) {
+                                                document.body.style.display = 'none';
+                                                window.location.replace('/Login/Index');
+                                            }
+                                        })
+                                        .catch(() => {
+                                            document.body.style.display = 'none';
+                                            window.location.replace('/Login/Index');
+                                        });
+                                }
+                            });
+
+                            // Limpiar estado de salida pendiente ante cualquier cierre de sesión
+                            document.querySelectorAll('a[href*="Logout"]').forEach(link => {
+                                link.addEventListener('click', function () {
+                                    sessionStorage.removeItem('pae_salida_pendiente');
+                                });
+                            });
+
+                        // 2. Interceptar el botón "Atrás" ÚNICAMENTE en el Dashboard principal (/Home/Dashboard)
+                        (function () {
+                            const KEY_PENDIENTE = 'pae_salida_pendiente';
+                            const rutaActual = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+                            const esDashboardPrincipal = (rutaActual === '/home/dashboard') && !window.location.search;
+
+                            // Si el usuario entró a una tarjeta o módulo, permitir volver atrás al Dashboard libremente
+                            if (!esDashboardPrincipal) {
+                                sessionStorage.removeItem(KEY_PENDIENTE);
+                                return;
+                            }
+
+                            const modalSalidaEl = document.getElementById('modalConfirmarSalida');
+                            if (!modalSalidaEl || typeof bootstrap === 'undefined') return;
+
+                            const modalSalida = bootstrap.Modal.getOrCreateInstance(modalSalidaEl);
+
+                            function armarHistorial() {
+                                if (!history.state || !history.state.paeGuard) {
+                                    history.pushState({ paeGuard: true }, '', window.location.href);
+                                }
+                            }
+
+                            // Mantener abierto el modal si pulsó "Atrás" varias veces sin elegir opción en el Dashboard
+                            if (sessionStorage.getItem(KEY_PENDIENTE) === '1') {
+                                modalSalida.show();
+                            }
+
+                            armarHistorial();
+
+                            ['pointerdown', 'keydown'].forEach(evt => {
+                                document.addEventListener(evt, armarHistorial, { once: true });
+                            });
+
+                            // Quitar la marca cuando el usuario cancele o cierre el modal
+                            modalSalidaEl.addEventListener('hidden.bs.modal', function () {
+                                sessionStorage.removeItem(KEY_PENDIENTE);
+                                armarHistorial();
+                            });
+
+                            // Limpiar la marca si confirma cerrar sesión
+                            modalSalidaEl.querySelectorAll('a[href*="Logout"]').forEach(link => {
+                                link.addEventListener('click', function () {
+                                    sessionStorage.removeItem(KEY_PENDIENTE);
+                                });
+                            });
+
+                            window.addEventListener('popstate', function () {
+                                sessionStorage.setItem(KEY_PENDIENTE, '1');
+                                history.pushState({ paeGuard: true }, '', window.location.href);
+                                modalSalida.show();
+                            });
+                        })();
                 </script>
             </text>
         }
